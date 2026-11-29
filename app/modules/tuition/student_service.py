@@ -121,5 +121,36 @@ def register_student(
                 """,
                 (student_id, subject_row["id"]),
             )
-
     return student_id
+
+def list_students():
+    """Return all students with their registered subjects."""
+
+    with get_connection() as connection:
+        rows = connection.execute("""
+            SELECT
+                students.id,
+                students.name,
+                students.class_name,
+                students.school,
+                students.phone,
+                students.monthly_fee,
+                students.joining_date,
+                students.is_active,
+                GROUP_CONCAT(subjects.name, ', ') AS subjects
+
+            FROM students
+
+            LEFT JOIN student_subjects
+                ON students.id = student_subjects.student_id
+
+            LEFT JOIN subjects
+                ON student_subjects.subject_id = subjects.id
+
+            GROUP BY students.id
+
+            ORDER BY students.name COLLATE NOCASE
+        """).fetchall()
+
+    return [dict(row) for row in rows]
+

@@ -6,7 +6,7 @@ from pathlib import Path
 from contextlib import contextmanager
 from unittest.mock import patch
 
-from app.modules.tuition.student_service import register_student
+from app.modules.tuition.student_service import register_student, list_students
 
 
 class StudentRegistrationTests(unittest.TestCase):
@@ -219,6 +219,48 @@ class StudentRegistrationTests(unittest.TestCase):
             self.assertEqual(students, 0)
             self.assertEqual(fees, 0)
             self.assertEqual(subjects, 0)
+
+    def test_list_students_returns_empty_list_when_no_students(self):
+        students = list_students()
+
+        assert students == []
+
+
+    def test_list_students_returns_registered_students_and_subjects(self):
+        register_student(
+            name="Rahul",
+            class_name="8",
+            school="ABC School",
+            subjects=["English", "Mathematics"],
+            phone="1234567890",
+            monthly_fee=500,
+            joining_date="2026-11-01",
+        )
+
+        register_student(
+            name="Amit",
+            class_name="9",
+            school="XYZ School",
+            subjects=["Science"],
+            phone="9876543210",
+            monthly_fee=600,
+            joining_date="2026-11-01",
+        )
+
+        students = list_students()
+
+        assert len(students) == 2
+
+        # Students should be sorted alphabetically.
+        assert students[0]["name"] == "Amit"
+        assert students[1]["name"] == "Rahul"
+
+        # Registered subjects should be included.
+        assert students[0]["subjects"] == "Science"
+        assert set(students[1]["subjects"].split(", ")) == {
+            "English",
+            "Mathematics",
+        }
 
 if __name__ == "__main__":
     unittest.main()

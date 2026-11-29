@@ -1,4 +1,4 @@
-
+from app.modules.tuition.student_directory import StudentDirectory
 import sys
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QFrame,
@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (
     QStackedWidget
 )
 from PySide6.QtCore import Qt
+from app.modules.tuition.student_form import StudentForm
 
 
 class MyDesk(QMainWindow):
@@ -149,14 +150,13 @@ class MyDesk(QMainWindow):
         # Main content area
         self.pages = QStackedWidget()
 
+        # Page 0: Dashboard
         self.pages.addWidget(self.create_dashboard())
-        self.pages.addWidget(
-            self.create_module_page(
-                "Tuition Manager",
-                "Manage your students, fees, payments and attendance.",
-                "Your tuition management workspace will be built here."
-            )
-        )
+
+        # Page 1: Tuition Manager
+        self.pages.addWidget(self.create_tuition_page())
+
+        # Page 2: Finance Manager
         self.pages.addWidget(
             self.create_module_page(
                 "Finance Manager",
@@ -294,6 +294,71 @@ class MyDesk(QMainWindow):
 
         return page
 
+    def create_tuition_page(self):
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(40, 35, 40, 35)
+        layout.setSpacing(18)
+
+        heading = QLabel("Tuition Manager")
+        heading.setObjectName("pageTitle")
+
+        description = QLabel(
+            "Manage your students, fees, payments and attendance."
+        )
+        description.setObjectName("muted")
+
+        content = QFrame()
+        content.setObjectName("moduleCard")
+
+        content_layout = QVBoxLayout(content)
+        content_layout.setContentsMargins(25, 25, 25, 25)
+        content_layout.setSpacing(15)
+
+        title = QLabel("Student Management")
+        title.setObjectName("cardTitle")
+
+        subtitle = QLabel(
+            "Start by registering your tuition students."
+        )
+        subtitle.setObjectName("cardDescription")
+
+        add_button = QPushButton("+  Add New Student")
+        add_button.setObjectName("openButton")
+        add_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        add_button.clicked.connect(self.open_student_form)
+
+        content_layout.addWidget(title)
+        content_layout.addWidget(subtitle)
+        content_layout.addWidget(add_button)
+        content_layout.addStretch()
+
+        # Student directory
+        self.student_directory = StudentDirectory()
+
+        directory_card = QFrame()
+        directory_card.setObjectName("moduleCard")
+
+        directory_layout = QVBoxLayout(directory_card)
+        directory_layout.setContentsMargins(25, 25, 25, 25)
+        directory_layout.addWidget(self.student_directory)
+
+        layout.addWidget(heading)
+        layout.addWidget(description)
+        layout.addSpacing(20)
+        layout.addWidget(content)
+        layout.addWidget(directory_card)
+
+
+        return page
+
+
+    def open_student_form(self):
+        dialog = StudentForm(self)
+
+        if dialog.exec():
+            self.student_directory.refresh()
+            
     def navigate(self, index):
         self.pages.setCurrentIndex(index)
 
