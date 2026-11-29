@@ -1,0 +1,226 @@
+
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+from contextlib import contextmanager
+from unittest.mock import patch
+
+from app.modules.tuition.student_service import register_student
+
+
+class StudentRegistrationTests(unittest.TestCase):
+
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.temp_dir.name) / "test.db"
+
+        with self._connection() as connection:
+            connection.executescript("""
+                CREATE TABLE students (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL,
+                    class_name TEXT,
+                    school TEXT,
+                    subjects TEXT,
+                    phone TEXT,
+                    monthly_fee INTEGER NOT NULL DEFAULT 0,
+                    joining_date TEXT NOT NULL,
+                    is_active INTEGER NOT NULL DEFAULT 1,
+                    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+                );
+
+                CREATE TABLE student_fee_history (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    student_id INTEGER NOT NULL,
+                    monthly_fee INTEGER NOT NULL,
+                    effective_from TEXT NOT NULL,
+                    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY (student_id) REFERENCES students(id),
+                    UNIQUE (student_id, effective_from)
+                );
+
+                CREATE TABLE subjects (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL UNIQUE COLLATE NOCASE
+                );
+
+                CREATE TABLE student_subjects (
+                    student_id INTEGER NOT NULL,
+                    subject_id INTEGER NOT NULL,
+                    PRIMARY KEY (student_id, subject_id),
+                    FOREIGN KEY (student_id) REFERENCES students(id),
+                    FOREIGN KEY (subject_id) REFERENCES subjects(id)
+                );
+            """)
+
+        self.connection_patch = patch(
+            "app.modules.tuition.student_service.get_connection",
+            self._connection
+        )
+        self.connection_patch.start()
+
+    def tearDown(self):
+        self.connection_patch.stop()
+        self.temp_dir.cleanup()
+
+    @contextmanager
+    def _connection(self):
+        connection = sqlite3.connect(self.db_path)
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA foreign_keys = ON")
+
+        try:
+            yield connection
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
+    def test_student_registration(self):
+        student_id = register_student(
+            "Rahul", "Class 8", "Test School",
+            ["English", "Mathematics", "Science"],
+            "9876543210", 500, "2026-11-01"
+        )
+
+        with self._connection() as connection:
+            student = connection.execute(
+                "SELECT name, monthly_fee FROM students WHERE id = ?",
+                (student_id,)
+            ).fetchone()
+
+            fee = connection.execute(
+                "SELECT monthly_fee, effective_from FROM student_fee_history"
+            ).fetchone()
+
+            subjects = connection.execute("""
+                SELECT subjects.name
+                FROM subjects
+                JOIN student_subjects
+                ON subjects.id = student_subjects.subject_id
+                WHERE student_subjects.student_id = ?
+                ORDER BY subjects.name
+            """, (student_id,)).fetchall()
+
+        self.assertEqual(tuple(student), ("Rahul", 500))
+        self.assertEqual(tuple(fee), (500, "2026-11"))
+        self.assertEqual(
+            [row["name"] for row in subjects],
+            ["English", "Mathematics", "Science"]
+        )
+
+    def test_empty_name_rejected(self):
+        with self.assertRaises(ValueError):
+            register_student(
+                "", "Class 8", "School",
+                ["English"], "", 500, "2026-11-01"
+            )
+
+    def test_negative_fee_rejected(self):
+        with self.assertRaises(ValueError):
+            register_student(
+                "Rahul", "Class 8", "School",
+                ["English"], "", -100, "2026-11-01"
+            )
+
+    def test_invalid_fee_type_rejected(self):
+        with self.assertRaises(ValueError):
+            register_student(
+                "Rahul", "Class 8", "School",
+                ["English"], "", 500.50, "2026-11-01"
+            )
+
+    def test_missing_subject_rejected(self):
+        with self.assertRaises(ValueError):
+            register_student(
+                "Rahul", "Class 8", "School",
+                [], "", 500, "2026-11-01"
+            )
+
+    def test_invalid_date_rejected(self):
+        with self.assertRaises(ValueError):
+            register_student(
+                "Rahul", "Class 8", "School",
+                ["English"], "", 500, "not-a-date"
+            )
+
+    def test_duplicate_subjects_removed(self):
+        student_id = register_student(
+            "Priya", "Class 7", "School",
+            ["English", "english", "Mathematics"],
+            "", 600, "2026-11-01"
+        )
+
+        with self._connection() as connection:
+            count = connection.execute(
+                "SELECT COUNT(*) FROM student_subjects WHERE student_id = ?",
+                (student_id,)
+            ).fetchone()[0]
+
+        self.assertEqual(count, 2)
+
+    def test_zero_fee_allowed(self):
+        student_id = register_student(
+            "Maya", "Class 5", "School",
+            ["English"], "", 0, "2026-11-01"
+        )
+
+        self.assertGreater(student_id, 0)
+
+    def test_shared_subject_not_duplicated(self):
+        register_student(
+            "Rahul", "Class 8", "School",
+            ["English"], "", 500, "2026-11-01"
+        )
+        register_student(
+            "Priya", "Class 7", "School",
+            ["English"], "", 600, "2026-11-01"
+        )
+
+        with self._connection() as connection:
+            count = connection.execute(
+                "SELECT COUNT(*) FROM subjects WHERE name = 'English'"
+            ).fetchone()[0]
+
+        self.assertEqual(count, 1)
+
+    def test_failed_registration_rolls_back_everything(self):
+            with self._connection() as connection:
+                connection.execute("""
+                    CREATE TRIGGER force_subject_failure
+                    BEFORE INSERT ON student_subjects
+                    BEGIN
+                        SELECT RAISE(ABORT, 'Simulated failure');
+                    END;
+                """)
+
+            with self.assertRaises(sqlite3.IntegrityError):
+                register_student(
+                    "Test Student", "Class 8", "Test School",
+                    ["English"], "", 500, "2026-11-01"
+                )
+
+            with self._connection() as connection:
+                students = connection.execute(
+                    "SELECT COUNT(*) FROM students"
+                ).fetchone()[0]
+
+                fees = connection.execute(
+                    "SELECT COUNT(*) FROM student_fee_history"
+                ).fetchone()[0]
+
+                subjects = connection.execute(
+                    "SELECT COUNT(*) FROM subjects"
+                ).fetchone()[0]
+
+            self.assertEqual(students, 0)
+            self.assertEqual(fees, 0)
+            self.assertEqual(subjects, 0)
+
+if __name__ == "__main__":
+    unittest.main()
+
+    
