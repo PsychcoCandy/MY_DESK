@@ -12,6 +12,7 @@ from app.modules.tuition.payment_service import (
     generate_monthly_dues,
     record_payment,
     get_student_fee_summary,
+    list_student_fee_summaries
 )
 
 class MonthlyDuesTests(unittest.TestCase):
@@ -37,6 +38,36 @@ class MonthlyDuesTests(unittest.TestCase):
                     effective_from TEXT NOT NULL,
                     UNIQUE (student_id, effective_from),
                     FOREIGN KEY (student_id) REFERENCES students(id)
+                );
+
+                CREATE TABLE tuition_payment_allocations (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    payment_id INTEGER NOT NULL,
+                    due_id INTEGER NOT NULL,
+                    amount_allocated INTEGER NOT NULL
+                        CHECK (amount_allocated > 0),
+                    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+
+                    FOREIGN KEY (payment_id)
+                        REFERENCES tuition_payments(id),
+
+                    FOREIGN KEY (due_id)
+                        REFERENCES tuition_fee_dues(id),
+
+                    UNIQUE (payment_id, due_id)
+                );
+
+                CREATE TABLE tuition_fee_waivers (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    due_id INTEGER NOT NULL,
+                    amount_waived INTEGER NOT NULL
+                        CHECK (amount_waived > 0),
+                    reason TEXT,
+                    waived_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+
+                    FOREIGN KEY (due_id)
+                        REFERENCES tuition_fee_dues(id)
                 );
 
                 CREATE TABLE tuition_fee_dues (
@@ -233,21 +264,27 @@ class MonthlyDuesTests(unittest.TestCase):
             payment_service.generate_monthly_dues("2026-13")
 
 
+    
     def create_due(self, student_id, fee_month, amount_due):
         with self._connection() as connection:
-            connection.execute(
+            cursor = connection.execute(
                 """
                 INSERT INTO tuition_fee_dues (
-                    student_id, fee_month, amount_due
+                    student_id,
+                    fee_month,
+                    amount_due
                 )
                 VALUES (?, ?, ?)
                 """,
                 (student_id, fee_month, amount_due)
             )
 
+            return cursor.lastrowid
+
+    
     def create_payment(self, student_id, fee_month, amount):
         with self._connection() as connection:
-            connection.execute(
+            cursor = connection.execute(
                 """
                 INSERT INTO tuition_payments (
                     student_id,
@@ -257,9 +294,25 @@ class MonthlyDuesTests(unittest.TestCase):
                 )
                 VALUES (?, ?, ?, ?)
                 """,
-                (student_id, fee_month, amount, "2026-12-01")
+                (
+                    student_id,
+                    fee_month,
+                    amount,
+                    f"{fee_month}-01"
+                )
             )
 
+            payment_id = cursor.lastrowid
+
+            payment_service._reallocate_student_payments(
+                connection,
+                student_id
+            )
+
+            return payment_id
+
+
+    
     def test_records_payment_successfully(self):
         student_id = self.add_student(
             "Rahul", "2026-11-01", 800, "2026-11"
@@ -267,33 +320,34 @@ class MonthlyDuesTests(unittest.TestCase):
         self.create_due(student_id, "2026-12", 800)
 
         payment_id = payment_service.record_payment(
-            student_id, "2026-12", 300,
+            student_id, 300,
             "2026-12-01", "First installment"
         )
 
-        self.assertIsNotNone(payment_id)
-
         with self._connection() as connection:
             row = connection.execute(
-                "SELECT amount, notes FROM tuition_payments WHERE id = ?",
+                """
+                SELECT amount, notes, payment_date
+                FROM tuition_payments
+                WHERE id = ?
+                """,
                 (payment_id,)
             ).fetchone()
 
         self.assertEqual(row["amount"], 300)
         self.assertEqual(row["notes"], "First installment")
+        self.assertEqual(row["payment_date"], "2026-12-01")
 
+
+    
     def test_allows_multiple_partial_payments(self):
         student_id = self.add_student(
             "Rahul", "2026-11-01", 800, "2026-11"
         )
         self.create_due(student_id, "2026-12", 800)
 
-        payment_service.record_payment(
-            student_id, "2026-12", 300
-        )
-        payment_service.record_payment(
-            student_id, "2026-12", 200
-        )
+        payment_service.record_payment(student_id, 300)
+        payment_service.record_payment(student_id, 200)
 
         with self._connection() as connection:
             total = connection.execute(
@@ -301,27 +355,56 @@ class MonthlyDuesTests(unittest.TestCase):
                 SELECT SUM(amount)
                 FROM tuition_payments
                 WHERE student_id = ?
-                  AND fee_month = ?
                 """,
-                (student_id, "2026-12")
+                (student_id,)
+            ).fetchone()[0]
+
+            allocated = connection.execute(
+                """
+                SELECT SUM(a.amount_allocated)
+                FROM tuition_payment_allocations a
+                JOIN tuition_payments p ON p.id = a.payment_id
+                WHERE p.student_id = ?
+                """,
+                (student_id,)
             ).fetchone()[0]
 
         self.assertEqual(total, 500)
+        self.assertEqual(allocated, 500)
 
-    def test_rejects_payment_exceeding_balance(self):
+    
+    def test_allows_payment_exceeding_balance_as_advance(self):
         student_id = self.add_student(
             "Rahul", "2026-11-01", 800, "2026-11"
         )
         self.create_due(student_id, "2026-12", 800)
 
-        payment_service.record_payment(
-            student_id, "2026-12", 500
+        payment_id = payment_service.record_payment(
+            student_id, 1100
         )
 
-        with self.assertRaises(ValueError):
-            payment_service.record_payment(
-                student_id, "2026-12", 301
-            )
+        with self._connection() as connection:
+            allocated = connection.execute(
+                """
+                SELECT COALESCE(SUM(amount_allocated), 0)
+                FROM tuition_payment_allocations
+                WHERE payment_id = ?
+                """,
+                (payment_id,)
+            ).fetchone()[0]
+
+            received = connection.execute(
+                """
+                SELECT amount
+                FROM tuition_payments
+                WHERE id = ?
+                """,
+                (payment_id,)
+            ).fetchone()["amount"]
+
+        self.assertEqual(received, 1100)
+        self.assertEqual(allocated, 800)
+        self.assertEqual(received - allocated, 300)
 
     def test_rejects_zero_payment(self):
         with self.assertRaises(ValueError):
@@ -423,4 +506,276 @@ class MonthlyDuesTests(unittest.TestCase):
         summary = get_student_fee_summary(999)
 
         self.assertIsNone(summary)
+
+
+    def test_lists_all_student_fee_summaries(self):
+        alice_id = self.add_student(
+            "Alice", "2026-12-01", 1000, "2026-12"
+        )
+        bob_id = self.add_student(
+            "Bob", "2026-12-01", 1500, "2026-12"
+        )
+
+        self.create_due(alice_id, "2026-12", 1000)
+        self.create_payment(alice_id, "2026-12", 1000)
+        self.create_due(bob_id, "2026-12", 1500)
+
+        summaries = list_student_fee_summaries()
+
+        self.assertEqual(len(summaries), 2)
+        self.assertEqual(summaries[0]["name"], "Alice")
+        self.assertEqual(summaries[0]["status"], "Paid")
+        self.assertEqual(summaries[1]["name"], "Bob")
+        self.assertEqual(summaries[1]["status"], "Unpaid")
+
+
+    def test_includes_inactive_students(self):
+        active_id = self.add_student(
+            "Alice", "2026-12-01", 1000, "2026-12"
+        )
+        inactive_id = self.add_student(
+            "Bob", "2026-12-01", 1000, "2026-12",
+            is_active=0
+        )
+
+        self.create_due(inactive_id, "2026-12", 1000)
+
+        summaries = list_student_fee_summaries()
+
+        self.assertEqual(len(summaries), 2)
+        self.assertTrue(summaries[0]["is_active"])
+        self.assertFalse(summaries[1]["is_active"])
+        self.assertEqual(summaries[1]["outstanding"], 1000)
+
+
+    def test_returns_empty_list_when_no_students_exist(self):
+        summaries = list_student_fee_summaries()
+
+        self.assertEqual(summaries, [])
+
+
+    def test_allocates_payments_oldest_month_first(self):
+        student_id = self.add_student(
+            "Rahul", "2026-11-01", 800, "2026-11"
+        )
+
+        self.create_due(student_id, "2026-11", 800)
+        self.create_due(student_id, "2026-12", 1000)
+        self.create_due(student_id, "2027-01", 1200)
+
+        payment_id = self.record_test_payment(
+            student_id, 2300
+        )
+
+        with self._connection() as connection:
+            payment = connection.execute(
+                "SELECT id FROM tuition_payments WHERE id = ?",
+                (payment_id,)
+            ).fetchone()
+
+            allocations = connection.execute(
+                """
+                SELECT d.fee_month, a.amount_allocated
+                FROM tuition_payment_allocations a
+                JOIN tuition_fee_dues d ON d.id = a.due_id
+                WHERE a.payment_id = ?
+                ORDER BY d.fee_month
+                """,
+                (payment["id"],)
+            ).fetchall()
+
+        self.assertEqual(
+            [(row["fee_month"], row["amount_allocated"])
+             for row in allocations],
+            [
+                ("2026-11", 800),
+                ("2026-12", 1000),
+                ("2027-01", 500),
+            ]
+        )
+
+    def test_leaves_unallocated_money_as_advance(self):
+        student_id = self.add_student(
+            "Rahul", "2026-11-01", 800, "2026-11"
+        )
+
+        self.create_due(student_id, "2026-12", 800)
+
+        payment_id = self.record_test_payment(
+            student_id, 1200
+        )
+
+        with self._connection() as connection:
+            allocated = connection.execute(
+                """
+                SELECT COALESCE(SUM(amount_allocated), 0)
+                FROM tuition_payment_allocations
+                WHERE payment_id = ?
+                """,
+                (payment_id,)
+            ).fetchone()[0]
+
+        self.assertEqual(allocated, 800)
+        self.assertEqual(1200 - allocated, 400)
+
+    def test_does_not_allocate_to_fully_waived_due(self):
+        student_id = self.add_student(
+            "Rahul", "2026-11-01", 800, "2026-11"
+        )
+
+        self.create_due(student_id, "2026-11", 800)
+        self.create_due(student_id, "2026-12", 1000)
+
+        with self._connection() as connection:
+            november = connection.execute(
+                """
+                SELECT id FROM tuition_fee_dues
+                WHERE student_id = ? AND fee_month = ?
+                """,
+                (student_id, "2026-11")
+            ).fetchone()
+
+            connection.execute(
+                """
+                INSERT INTO tuition_fee_waivers (
+                    due_id, amount_waived
+                )
+                VALUES (?, ?)
+                """,
+                (november["id"], 800)
+            )
+
+        payment_id = self.record_test_payment(
+            student_id, 500
+        )
+
+        with self._connection() as connection:
+            allocations = connection.execute(
+                """
+                SELECT d.fee_month, a.amount_allocated
+                FROM tuition_payment_allocations a
+                JOIN tuition_fee_dues d ON d.id = a.due_id
+                WHERE a.payment_id = ?
+                """,
+                (payment_id,)
+            ).fetchall()
+
+        self.assertEqual(len(allocations), 1)
+        self.assertEqual(allocations[0]["fee_month"], "2026-12")
+        self.assertEqual(allocations[0]["amount_allocated"], 500)
+
+    def record_test_payment(self, student_id, amount):
+        with self._connection() as connection:
+            cursor = connection.execute(
+                """
+                INSERT INTO tuition_payments (
+                    student_id, fee_month, amount, payment_date
+                )
+                VALUES (?, ?, ?, ?)
+                """,
+                (student_id, "2026-12", amount, "2026-12-01")
+            )
+
+            payment_id = cursor.lastrowid
+
+            payment_service._reallocate_student_payments(
+                connection, student_id
+            )
+
+        return payment_id
+
+
+    def test_waives_student_fee_successfully(self):
+        student_id = self.add_student(
+            "Alice", "2026-12-01", 1000, "2026-12"
+        )
+        self.create_due(student_id, "2026-12", 1000)
+
+        waiver_id = payment_service.waive_student_fee(
+            student_id, "2026-12", "Long leave"
+        )
+
+        with self._connection() as connection:
+            waiver = connection.execute(
+                """
+                SELECT amount_waived, reason
+                FROM tuition_fee_waivers
+                WHERE id = ?
+                """,
+                (waiver_id,)
+            ).fetchone()
+
+        self.assertEqual(waiver["amount_waived"], 1000)
+        self.assertEqual(waiver["reason"], "Long leave")
+
+        summary = payment_service.get_student_fee_summary(student_id)
+
+        self.assertEqual(summary["total_waived"], 1000)
+        self.assertEqual(summary["outstanding"], 0)
+
+
+    def test_waiver_reallocates_payment_to_next_month(self):
+        student_id = self.add_student(
+            "Bob", "2026-12-01", 1000, "2026-12"
+        )
+
+        december_id = self.create_due(
+            student_id, "2026-12", 1000
+        )
+        january_id = self.create_due(
+            student_id, "2027-01", 1000
+        )
+
+        self.record_test_payment(student_id, 1500)
+
+        payment_service.waive_student_fee(
+            student_id, "2026-12"
+        )
+
+        with self._connection() as connection:
+            allocations = connection.execute(
+                """
+                SELECT due_id, amount_allocated
+                FROM tuition_payment_allocations
+                ORDER BY due_id
+                """
+            ).fetchall()
+
+        self.assertEqual(len(allocations), 1)
+        self.assertEqual(allocations[0]["due_id"], january_id)
+        self.assertEqual(allocations[0]["amount_allocated"], 1000)
+
+        summary = payment_service.get_student_fee_summary(student_id)
+
+        self.assertEqual(summary["total_received"], 1500)
+        self.assertEqual(summary["total_allocated"], 1000)
+        self.assertEqual(summary["advance_balance"], 500)
+        self.assertEqual(summary["outstanding"], 0)
+
+
+    def test_rejects_duplicate_full_waiver(self):
+        student_id = self.add_student(
+            "Charlie", "2026-12-01", 1000, "2026-12"
+        )
+        self.create_due(student_id, "2026-12", 1000)
+
+        payment_service.waive_student_fee(
+            student_id, "2026-12"
+        )
+
+        with self.assertRaises(ValueError):
+            payment_service.waive_student_fee(
+                student_id, "2026-12"
+            )
+
+
+    def test_rejects_waiver_without_existing_due(self):
+        student_id = self.add_student(
+            "David", "2026-12-01", 1000, "2026-12"
+        )
+
+        with self.assertRaises(ValueError):
+            payment_service.waive_student_fee(
+                student_id, "2026-12"
+            )
 

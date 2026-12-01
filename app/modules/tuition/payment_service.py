@@ -89,14 +89,19 @@ def generate_monthly_dues(fee_month=None):
     return generated_count
 
 
+
 def record_payment(
     student_id,
-    fee_month,
     amount,
     payment_date=None,
     notes=None
 ):
-    """Record a payment against an existing monthly fee due."""
+    """
+    Record money received from a student.
+
+    Payments are automatically allocated to the oldest outstanding
+    fee months. Any remaining amount becomes advance credit.
+    """
 
     # Validate student ID.
     if (
@@ -113,15 +118,6 @@ def record_payment(
     if amount <= 0:
         raise ValueError("Payment must be greater than zero.")
 
-    # Validate fee month.
-    try:
-        parsed_month = date.fromisoformat(f"{fee_month}-01")
-    except (ValueError, TypeError):
-        raise ValueError("Fee month must use YYYY-MM format.")
-
-    if parsed_month.strftime("%Y-%m") != fee_month:
-        raise ValueError("Fee month must use YYYY-MM format.")
-
     # Validate payment date.
     if payment_date is None:
         payment_date = date.today().isoformat()
@@ -137,42 +133,27 @@ def record_payment(
     if notes is not None and not isinstance(notes, str):
         raise ValueError("Payment notes must be text.")
 
+    cleaned_notes = notes.strip() if notes else None
+
     with get_connection() as connection:
 
-        # Find the student's monthly fee due.
-        due = connection.execute(
+        # Confirm that the student exists.
+        student = connection.execute(
             """
-            SELECT id, amount_due
-            FROM tuition_fee_dues
-            WHERE student_id = ?
-              AND fee_month = ?
+            SELECT id
+            FROM students
+            WHERE id = ?
             """,
-            (student_id, fee_month)
+            (student_id,)
         ).fetchone()
 
-        if due is None:
-            raise ValueError("Monthly fee due not found.")
+        if student is None:
+            raise ValueError("Student not found.")
 
-        # Calculate previous payments.
-        result = connection.execute(
-            """
-            SELECT COALESCE(SUM(amount), 0) AS total_paid
-            FROM tuition_payments
-            WHERE student_id = ?
-              AND fee_month = ?
-            """,
-            (student_id, fee_month)
-        ).fetchone()
+        # Preserve the legacy fee_month column.
+        # New accounting uses payment allocations instead.
+        legacy_fee_month = parsed_date.strftime("%Y-%m")
 
-        total_paid = result["total_paid"]
-        outstanding = due["amount_due"] - total_paid
-
-        if amount > outstanding:
-            raise ValueError(
-                f"Payment exceeds outstanding balance of ₹{outstanding}."
-            )
-
-        # Save the payment.
         cursor = connection.execute(
             """
             INSERT INTO tuition_payments (
@@ -186,14 +167,62 @@ def record_payment(
             """,
             (
                 student_id,
-                fee_month,
+                legacy_fee_month,
                 amount,
                 parsed_date.isoformat(),
-                notes.strip() if notes else None
+                cleaned_notes
             )
         )
 
-        return cursor.lastrowid
+        payment_id = cursor.lastrowid
+
+        # Automatically allocate all payments oldest-month-first.
+        _reallocate_student_payments(connection, student_id)
+
+        return payment_id
+
+
+
+def _build_fee_summary(student):
+    """Build a complete fee summary from a student database row."""
+
+    total_dues = student["total_dues"]
+    total_waived = student["total_waived"]
+    total_received = student["total_received"]
+    total_allocated = student["total_allocated"]
+
+    net_dues = total_dues - total_waived
+    outstanding = net_dues - total_allocated
+    advance_balance = total_received - total_allocated
+
+    if net_dues == 0:
+        status = "Advance" if advance_balance > 0 else "No dues"
+    elif outstanding == 0:
+        status = "Paid"
+    elif total_allocated == 0:
+        status = "Unpaid"
+    else:
+        status = "Partial"
+
+    summary = {
+        "student_id": student["id"],
+        "name": student["name"],
+        "monthly_fee": student["monthly_fee"],
+        "total_dues": total_dues,
+        "total_waived": total_waived,
+        "net_dues": net_dues,
+        "total_received": total_received,
+        "total_paid": total_received,
+        "total_allocated": total_allocated,
+        "outstanding": outstanding,
+        "advance_balance": advance_balance,
+        "status": status,
+    }
+
+    if "is_active" in student.keys():
+        summary["is_active"] = bool(student["is_active"])
+
+    return summary
 
 
 def get_student_fee_summary(student_id):
@@ -213,20 +242,33 @@ def get_student_fee_summary(student_id):
                 s.id,
                 s.name,
                 s.monthly_fee,
-                COALESCE(
-                    (
-                        SELECT SUM(d.amount_due)
-                        FROM tuition_fee_dues d
-                        WHERE d.student_id = s.id
-                    ), 0
-                ) AS total_dues,
-                COALESCE(
-                    (
-                        SELECT SUM(p.amount)
-                        FROM tuition_payments p
-                        WHERE p.student_id = s.id
-                    ), 0
-                ) AS total_paid
+
+                COALESCE((
+                    SELECT SUM(d.amount_due)
+                    FROM tuition_fee_dues d
+                    WHERE d.student_id = s.id
+                ), 0) AS total_dues,
+
+                COALESCE((
+                    SELECT SUM(w.amount_waived)
+                    FROM tuition_fee_waivers w
+                    JOIN tuition_fee_dues d ON d.id = w.due_id
+                    WHERE d.student_id = s.id
+                ), 0) AS total_waived,
+
+                COALESCE((
+                    SELECT SUM(p.amount)
+                    FROM tuition_payments p
+                    WHERE p.student_id = s.id
+                ), 0) AS total_received,
+
+                COALESCE((
+                    SELECT SUM(a.amount_allocated)
+                    FROM tuition_payment_allocations a
+                    JOIN tuition_fee_dues d ON d.id = a.due_id
+                    WHERE d.student_id = s.id
+                ), 0) AS total_allocated
+
             FROM students s
             WHERE s.id = ?
             """,
@@ -236,25 +278,251 @@ def get_student_fee_summary(student_id):
     if student is None:
         return None
 
-    total_dues = student["total_dues"]
-    total_paid = student["total_paid"]
-    outstanding = total_dues - total_paid
+    return _build_fee_summary(student)
 
-    if total_dues == 0:
-        status = "No dues"
-    elif outstanding == 0:
-        status = "Paid"
-    elif total_paid == 0:
-        status = "Unpaid"
-    else:
-        status = "Partial"
 
-    return {
-        "student_id": student["id"],
-        "name": student["name"],
-        "monthly_fee": student["monthly_fee"],
-        "total_dues": total_dues,
-        "total_paid": total_paid,
-        "outstanding": outstanding,
-        "status": status,
-    }
+def list_student_fee_summaries():
+    """Return fee summaries for all students, including inactive students."""
+
+    with get_connection() as connection:
+        students = connection.execute(
+            """
+            SELECT
+                s.id,
+                s.name,
+                s.monthly_fee,
+                s.is_active,
+
+                COALESCE((
+                    SELECT SUM(d.amount_due)
+                    FROM tuition_fee_dues d
+                    WHERE d.student_id = s.id
+                ), 0) AS total_dues,
+
+                COALESCE((
+                    SELECT SUM(w.amount_waived)
+                    FROM tuition_fee_waivers w
+                    JOIN tuition_fee_dues d ON d.id = w.due_id
+                    WHERE d.student_id = s.id
+                ), 0) AS total_waived,
+
+                COALESCE((
+                    SELECT SUM(p.amount)
+                    FROM tuition_payments p
+                    WHERE p.student_id = s.id
+                ), 0) AS total_received,
+
+                COALESCE((
+                    SELECT SUM(a.amount_allocated)
+                    FROM tuition_payment_allocations a
+                    JOIN tuition_fee_dues d ON d.id = a.due_id
+                    WHERE d.student_id = s.id
+                ), 0) AS total_allocated
+
+            FROM students s
+            ORDER BY s.name COLLATE NOCASE
+            """
+        ).fetchall()
+
+    return [_build_fee_summary(student) for student in students]
+
+
+def _reallocate_student_payments(connection, student_id):
+    """
+    Reallocate all payments for a student to the oldest
+    outstanding, non-waived fee months first.
+
+    Any unallocated amount remains as advance credit.
+    """
+
+    # Remove existing allocations so they can be rebuilt.
+    connection.execute(
+        """
+        DELETE FROM tuition_payment_allocations
+        WHERE payment_id IN (
+            SELECT id
+            FROM tuition_payments
+            WHERE student_id = ?
+        )
+        """,
+        (student_id,)
+    )
+
+    # Fetch all payments in chronological order.
+    payments = connection.execute(
+        """
+        SELECT id, amount
+        FROM tuition_payments
+        WHERE student_id = ?
+        ORDER BY payment_date, id
+        """,
+        (student_id,)
+    ).fetchall()
+
+    # Fetch all dues, oldest month first, excluding waived amounts.
+    dues = connection.execute(
+        """
+        SELECT
+            d.id,
+            d.amount_due,
+            d.amount_due - COALESCE(
+                (
+                    SELECT SUM(w.amount_waived)
+                    FROM tuition_fee_waivers w
+                    WHERE w.due_id = d.id
+                ), 0
+            ) AS net_due
+        FROM tuition_fee_dues d
+        WHERE d.student_id = ?
+        ORDER BY d.fee_month ASC, d.id ASC
+        """,
+        (student_id,)
+    ).fetchall()
+
+    # Calculate how much of each due is still payable.
+    remaining_dues = []
+
+    for due in dues:
+        if due["net_due"] < 0:
+            raise ValueError(
+                "Waivers exceed the original fee due."
+            )
+
+        remaining_dues.append({
+            "due_id": due["id"],
+            "remaining": due["net_due"]
+        })
+
+    due_index = 0
+
+    for payment in payments:
+        remaining_payment = payment["amount"]
+
+        while remaining_payment > 0 and due_index < len(remaining_dues):
+
+            current_due = remaining_dues[due_index]
+
+            # Skip fully paid or zero-value dues.
+            if current_due["remaining"] == 0:
+                due_index += 1
+                continue
+
+            allocated_amount = min(
+                remaining_payment,
+                current_due["remaining"]
+            )
+
+            connection.execute(
+                """
+                INSERT INTO tuition_payment_allocations (
+                    payment_id,
+                    due_id,
+                    amount_allocated
+                )
+                VALUES (?, ?, ?)
+                """,
+                (
+                    payment["id"],
+                    current_due["due_id"],
+                    allocated_amount
+                )
+            )
+
+            current_due["remaining"] -= allocated_amount
+            remaining_payment -= allocated_amount
+
+            if current_due["remaining"] == 0:
+                due_index += 1
+
+
+def waive_student_fee(student_id, fee_month, reason=None):
+    """
+    Waive a student's full tuition fee for one month.
+
+    Any payment previously allocated to that fee is released
+    and automatically reallocated to older outstanding dues
+    or retained as advance credit.
+    """
+
+    # Validate student ID.
+    if (
+        isinstance(student_id, bool)
+        or not isinstance(student_id, int)
+        or student_id <= 0
+    ):
+        raise ValueError("Invalid student ID.")
+
+    # Validate fee month.
+    try:
+        parsed_month = date.fromisoformat(f"{fee_month}-01")
+    except (ValueError, TypeError):
+        raise ValueError("Fee month must use YYYY-MM format.")
+
+    if parsed_month.strftime("%Y-%m") != fee_month:
+        raise ValueError("Fee month must use YYYY-MM format.")
+
+    # Validate reason.
+    if reason is not None and not isinstance(reason, str):
+        raise ValueError("Waiver reason must be text.")
+
+    cleaned_reason = reason.strip() if reason else None
+
+    with get_connection() as connection:
+
+        # Find the student's fee due for the selected month.
+        due = connection.execute(
+            """
+            SELECT id, amount_due
+            FROM tuition_fee_dues
+            WHERE student_id = ?
+              AND fee_month = ?
+            """,
+            (student_id, fee_month)
+        ).fetchone()
+
+        if due is None:
+            raise ValueError(
+                "No fee due exists for this student and month."
+            )
+
+        # Find how much has already been waived.
+        existing_waiver = connection.execute(
+            """
+            SELECT COALESCE(SUM(amount_waived), 0) AS total_waived
+            FROM tuition_fee_waivers
+            WHERE due_id = ?
+            """,
+            (due["id"],)
+        ).fetchone()
+
+        remaining_amount = (
+            due["amount_due"] - existing_waiver["total_waived"]
+        )
+
+        if remaining_amount <= 0:
+            raise ValueError("This fee has already been fully waived.")
+
+        # Record the remaining waiver amount.
+        cursor = connection.execute(
+            """
+            INSERT INTO tuition_fee_waivers (
+                due_id,
+                amount_waived,
+                reason
+            )
+            VALUES (?, ?, ?)
+            """,
+            (
+                due["id"],
+                remaining_amount,
+                cleaned_reason
+            )
+        )
+
+        waiver_id = cursor.lastrowid
+
+        # Reallocate payments after removing the waived obligation.
+        _reallocate_student_payments(connection, student_id)
+
+        return waiver_id
+
