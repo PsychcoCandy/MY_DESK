@@ -1,0 +1,332 @@
+
+import sqlite3
+import tempfile
+import unittest
+
+from pathlib import Path
+from contextlib import contextmanager
+from unittest.mock import patch
+
+from app.modules.tuition import payment_service
+
+
+class MonthlyDuesTests(unittest.TestCase):
+
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.temp_dir.name) / "test.db"
+
+        with self._connection() as connection:
+            connection.executescript("""
+                CREATE TABLE students (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL,
+                    joining_date TEXT NOT NULL,
+                    is_active INTEGER NOT NULL DEFAULT 1
+                );
+
+                CREATE TABLE student_fee_history (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    student_id INTEGER NOT NULL,
+                    monthly_fee INTEGER NOT NULL,
+                    effective_from TEXT NOT NULL,
+                    UNIQUE (student_id, effective_from),
+                    FOREIGN KEY (student_id) REFERENCES students(id)
+                );
+
+                CREATE TABLE tuition_fee_dues (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    student_id INTEGER NOT NULL,
+                    fee_month TEXT NOT NULL,
+                    amount_due INTEGER NOT NULL,
+                    UNIQUE (student_id, fee_month),
+                    FOREIGN KEY (student_id) REFERENCES students(id)
+                );
+            
+
+                CREATE TABLE tuition_payments (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    student_id INTEGER NOT NULL,
+                    fee_month TEXT NOT NULL,
+                    amount INTEGER NOT NULL CHECK (amount > 0),
+                    payment_date TEXT NOT NULL,
+                    notes TEXT,
+                    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY (student_id) REFERENCES students(id)
+                );
+                
+            """)
+        self.connection_patch = patch(
+            "app.modules.tuition.payment_service.get_connection",
+            self._connection
+        )
+        self.connection_patch.start()
+
+    def tearDown(self):
+        self.connection_patch.stop()
+        self.temp_dir.cleanup()
+
+    @contextmanager
+    def _connection(self):
+        connection = sqlite3.connect(self.db_path)
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA foreign_keys = ON")
+
+        try:
+            yield connection
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
+    def add_student(
+        self,
+        name,
+        joining_date,
+        monthly_fee,
+        effective_from,
+        is_active=1
+    ):
+        with self._connection() as connection:
+            cursor = connection.execute(
+                """
+                INSERT INTO students (name, joining_date, is_active)
+                VALUES (?, ?, ?)
+                """,
+                (name, joining_date, is_active)
+            )
+
+            student_id = cursor.lastrowid
+
+            connection.execute(
+                """
+                INSERT INTO student_fee_history (
+                    student_id,
+                    monthly_fee,
+                    effective_from
+                )
+                VALUES (?, ?, ?)
+                """,
+                (student_id, monthly_fee, effective_from)
+            )
+
+        return student_id
+
+    def test_generates_dues_for_active_students(self):
+        self.add_student(
+            "Rahul", "2026-11-01", 800, "2026-11"
+        )
+
+        self.add_student(
+            "Priya", "2026-11-01", 1000, "2026-11"
+        )
+
+        result = payment_service.generate_monthly_dues("2026-12")
+
+        self.assertEqual(result, 2)
+
+        with self._connection() as connection:
+            rows = connection.execute(
+                "SELECT amount_due FROM tuition_fee_dues"
+            ).fetchall()
+
+        self.assertEqual(
+            sorted(row["amount_due"] for row in rows),
+            [800, 1000]
+        )
+
+    def test_does_not_generate_dues_for_inactive_students(self):
+        self.add_student(
+            "Rahul", "2026-11-01", 800, "2026-11",
+            is_active=0
+        )
+
+        result = payment_service.generate_monthly_dues("2026-12")
+
+        self.assertEqual(result, 0)
+
+    def test_does_not_charge_before_joining_month(self):
+        self.add_student(
+            "Rahul", "2027-01-15", 800, "2027-01"
+        )
+
+        result = payment_service.generate_monthly_dues("2026-12")
+
+        self.assertEqual(result, 0)
+
+    def test_uses_historical_monthly_fee(self):
+        student_id = self.add_student(
+            "Rahul", "2026-11-01", 800, "2026-11"
+        )
+
+        with self._connection() as connection:
+            connection.execute(
+                """
+                INSERT INTO student_fee_history (
+                    student_id,
+                    monthly_fee,
+                    effective_from
+                )
+                VALUES (?, ?, ?)
+                """,
+                (student_id, 1000, "2027-01")
+            )
+
+        payment_service.generate_monthly_dues("2026-12")
+        payment_service.generate_monthly_dues("2027-01")
+
+        with self._connection() as connection:
+            rows = connection.execute(
+                """
+                SELECT fee_month, amount_due
+                FROM tuition_fee_dues
+                ORDER BY fee_month
+                """
+            ).fetchall()
+
+        self.assertEqual(
+            [(row["fee_month"], row["amount_due"]) for row in rows],
+            [("2026-12", 800), ("2027-01", 1000)]
+        )
+
+    def test_does_not_duplicate_existing_dues(self):
+        self.add_student(
+            "Rahul", "2026-11-01", 800, "2026-11"
+        )
+
+        first = payment_service.generate_monthly_dues("2026-12")
+        second = payment_service.generate_monthly_dues("2026-12")
+
+        self.assertEqual(first, 1)
+        self.assertEqual(second, 0)
+
+    def test_generates_zero_fee_dues(self):
+        self.add_student(
+            "Rahul", "2026-11-01", 0, "2026-11"
+        )
+
+        result = payment_service.generate_monthly_dues("2026-12")
+
+        self.assertEqual(result, 1)
+
+        with self._connection() as connection:
+            row = connection.execute(
+                "SELECT amount_due FROM tuition_fee_dues"
+            ).fetchone()
+
+        self.assertEqual(row["amount_due"], 0)
+
+    def test_rejects_invalid_month(self):
+        with self.assertRaises(ValueError):
+            payment_service.generate_monthly_dues("2026-13")
+
+
+    def create_due(self, student_id, fee_month, amount_due):
+        with self._connection() as connection:
+            connection.execute(
+                """
+                INSERT INTO tuition_fee_dues (
+                    student_id, fee_month, amount_due
+                )
+                VALUES (?, ?, ?)
+                """,
+                (student_id, fee_month, amount_due)
+            )
+
+    def test_records_payment_successfully(self):
+        student_id = self.add_student(
+            "Rahul", "2026-11-01", 800, "2026-11"
+        )
+        self.create_due(student_id, "2026-12", 800)
+
+        payment_id = payment_service.record_payment(
+            student_id, "2026-12", 300,
+            "2026-12-01", "First installment"
+        )
+
+        self.assertIsNotNone(payment_id)
+
+        with self._connection() as connection:
+            row = connection.execute(
+                "SELECT amount, notes FROM tuition_payments WHERE id = ?",
+                (payment_id,)
+            ).fetchone()
+
+        self.assertEqual(row["amount"], 300)
+        self.assertEqual(row["notes"], "First installment")
+
+    def test_allows_multiple_partial_payments(self):
+        student_id = self.add_student(
+            "Rahul", "2026-11-01", 800, "2026-11"
+        )
+        self.create_due(student_id, "2026-12", 800)
+
+        payment_service.record_payment(
+            student_id, "2026-12", 300
+        )
+        payment_service.record_payment(
+            student_id, "2026-12", 200
+        )
+
+        with self._connection() as connection:
+            total = connection.execute(
+                """
+                SELECT SUM(amount)
+                FROM tuition_payments
+                WHERE student_id = ?
+                  AND fee_month = ?
+                """,
+                (student_id, "2026-12")
+            ).fetchone()[0]
+
+        self.assertEqual(total, 500)
+
+    def test_rejects_payment_exceeding_balance(self):
+        student_id = self.add_student(
+            "Rahul", "2026-11-01", 800, "2026-11"
+        )
+        self.create_due(student_id, "2026-12", 800)
+
+        payment_service.record_payment(
+            student_id, "2026-12", 500
+        )
+
+        with self.assertRaises(ValueError):
+            payment_service.record_payment(
+                student_id, "2026-12", 301
+            )
+
+    def test_rejects_zero_payment(self):
+        with self.assertRaises(ValueError):
+            payment_service.record_payment(
+                1, "2026-12", 0
+            )
+
+    def test_rejects_negative_payment(self):
+        with self.assertRaises(ValueError):
+            payment_service.record_payment(
+                1, "2026-12", -100
+            )
+
+    def test_rejects_invalid_payment_date(self):
+        student_id = self.add_student(
+            "Rahul", "2026-11-01", 800, "2026-11"
+        )
+        self.create_due(student_id, "2026-12", 800)
+
+        with self.assertRaises(ValueError):
+            payment_service.record_payment(
+                student_id, "2026-12", 100, "invalid-date"
+            )
+
+    def test_rejects_payment_without_monthly_due(self):
+        student_id = self.add_student(
+            "Rahul", "2026-11-01", 800, "2026-11"
+        )
+
+        with self.assertRaises(ValueError):
+            payment_service.record_payment(
+                student_id, "2026-12", 100
+            )

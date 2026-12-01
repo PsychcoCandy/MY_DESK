@@ -95,6 +95,22 @@ def initialize_database():
         """)
 
         connection.execute("""
+            CREATE TABLE IF NOT EXISTS tuition_fee_dues (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                student_id INTEGER NOT NULL,
+                fee_month TEXT NOT NULL,
+                amount_due INTEGER NOT NULL CHECK (amount_due >= 0),
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+                FOREIGN KEY (student_id)
+                    REFERENCES students(id)
+                    ON DELETE RESTRICT,
+
+                UNIQUE (student_id, fee_month)
+            )
+        """)
+
+        connection.execute("""
             CREATE TABLE IF NOT EXISTS finance_transactions (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 transaction_type TEXT NOT NULL
@@ -119,6 +135,11 @@ def initialize_database():
             WHERE NOT EXISTS (
                 SELECT 1 FROM schema_version
             )
+        """)
+
+        connection.execute("""
+            UPDATE schema_version
+            SET version = 2
         """)
 
         connection.execute("""

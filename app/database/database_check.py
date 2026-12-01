@@ -1,4 +1,4 @@
-from db import initialize_database, check_database
+from app.database.db import initialize_database, check_database
 
 initialize_database()
 
