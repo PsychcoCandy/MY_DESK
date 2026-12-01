@@ -5,20 +5,70 @@ import calendar
 from app.database.db import get_connection
 
 
+
+def _generate_monthly_dues(connection, fee_month):
+    """Generate missing dues using an existing database connection."""
+
+    last_day = calendar.monthrange(
+        int(fee_month[:4]),
+        int(fee_month[5:7])
+    )[1]
+
+    month_end = f"{fee_month}-{last_day:02d}"
+
+    students = connection.execute(
+        """
+        SELECT
+            students.id,
+            (
+                SELECT student_fee_history.monthly_fee
+                FROM student_fee_history
+                WHERE student_fee_history.student_id = students.id
+                  AND student_fee_history.effective_from <= ?
+                ORDER BY student_fee_history.effective_from DESC
+                LIMIT 1
+            ) AS applicable_fee
+        FROM students
+        WHERE students.is_active = 1
+          AND students.joining_date <= ?
+        """,
+        (fee_month, month_end)
+    ).fetchall()
+
+    generated_count = 0
+
+    for student in students:
+        if student["applicable_fee"] is None:
+            continue
+
+        cursor = connection.execute(
+            """
+            INSERT OR IGNORE INTO tuition_fee_dues (
+                student_id,
+                fee_month,
+                amount_due
+            )
+            VALUES (?, ?, ?)
+            """,
+            (
+                student["id"],
+                fee_month,
+                student["applicable_fee"]
+            )
+        )
+
+        if cursor.rowcount == 1:
+            generated_count += 1
+
+    return generated_count
+
+
 def generate_monthly_dues(fee_month=None):
-    """
-    Generate monthly tuition dues for all eligible active students.
-
-    Uses the fee applicable to the requested month.
-    Existing dues are never duplicated.
-
-    Returns the number of newly generated dues.
-    """
+    """Generate monthly tuition dues for eligible active students."""
 
     if fee_month is None:
         fee_month = date.today().strftime("%Y-%m")
 
-    # Validate the requested month.
     try:
         parsed_month = date.fromisoformat(f"{fee_month}-01")
     except (ValueError, TypeError):
@@ -27,66 +77,8 @@ def generate_monthly_dues(fee_month=None):
     if parsed_month.strftime("%Y-%m") != fee_month:
         raise ValueError("Fee month must use YYYY-MM format.")
 
-    # Last day of the requested month.
-    last_day = calendar.monthrange(
-        parsed_month.year,
-        parsed_month.month
-    )[1]
-
-    month_end = f"{fee_month}-{last_day:02d}"
-
-    generated_count = 0
-
     with get_connection() as connection:
-
-        # Find active students and their applicable monthly fees.
-        students = connection.execute(
-            """
-            SELECT
-                students.id,
-                (
-                    SELECT student_fee_history.monthly_fee
-                    FROM student_fee_history
-                    WHERE student_fee_history.student_id = students.id
-                      AND student_fee_history.effective_from <= ?
-                    ORDER BY student_fee_history.effective_from DESC
-                    LIMIT 1
-                ) AS applicable_fee
-
-            FROM students
-
-            WHERE students.is_active = 1
-              AND students.joining_date <= ?
-            """,
-            (fee_month, month_end)
-        ).fetchall()
-
-        for student in students:
-
-            # Skip students without applicable fee history.
-            if student["applicable_fee"] is None:
-                continue
-
-            cursor = connection.execute(
-                """
-                INSERT OR IGNORE INTO tuition_fee_dues (
-                    student_id,
-                    fee_month,
-                    amount_due
-                )
-                VALUES (?, ?, ?)
-                """,
-                (
-                    student["id"],
-                    fee_month,
-                    student["applicable_fee"]
-                )
-            )
-
-            if cursor.rowcount == 1:
-                generated_count += 1
-
-    return generated_count
+        return _generate_monthly_dues(connection, fee_month)
 
 
 
@@ -526,3 +518,80 @@ def waive_student_fee(student_id, fee_month, reason=None):
 
         return waiver_id
 
+def waive_monthly_fees(fee_month, reason=None):
+    """Waive the remaining fee obligations for all active students in a month."""
+
+    try:
+        parsed_month = date.fromisoformat(f"{fee_month}-01")
+    except (ValueError, TypeError):
+        raise ValueError("Fee month must use YYYY-MM format.")
+
+    if parsed_month.strftime("%Y-%m") != fee_month:
+        raise ValueError("Fee month must use YYYY-MM format.")
+
+    if reason is not None and not isinstance(reason, str):
+        raise ValueError("Reason must be text.")
+
+    with get_connection() as connection:
+
+        # Generate any missing dues within this same transaction.
+        generated_count = _generate_monthly_dues(connection, fee_month)
+
+        dues = connection.execute(
+            """
+            SELECT
+                tuition_fee_dues.id,
+                tuition_fee_dues.student_id,
+                tuition_fee_dues.amount_due,
+                COALESCE(SUM(tuition_fee_waivers.amount_waived), 0)
+                    AS total_waived
+            FROM tuition_fee_dues
+            JOIN students
+                ON students.id = tuition_fee_dues.student_id
+            LEFT JOIN tuition_fee_waivers
+                ON tuition_fee_waivers.due_id = tuition_fee_dues.id
+            WHERE tuition_fee_dues.fee_month = ?
+              AND students.is_active = 1
+            GROUP BY tuition_fee_dues.id
+            """,
+            (fee_month,)
+        ).fetchall()
+
+        students_affected = set()
+        total_waived = 0
+
+        for due in dues:
+            remaining_amount = due["amount_due"] - due["total_waived"]
+
+            if remaining_amount <= 0:
+                continue
+
+            connection.execute(
+                """
+                INSERT INTO tuition_fee_waivers (
+                    due_id,
+                    amount_waived,
+                    reason
+                )
+                VALUES (?, ?, ?)
+                """,
+                (
+                    due["id"],
+                    remaining_amount,
+                    reason.strip() if reason else None
+                )
+            )
+
+            students_affected.add(due["student_id"])
+            total_waived += remaining_amount
+
+        # Reallocate payments once per affected student.
+        for student_id in students_affected:
+            _reallocate_student_payments(connection, student_id)
+
+        return {
+            "fee_month": fee_month,
+            "students_waived": len(students_affected),
+            "total_waived": total_waived,
+            "dues_generated": generated_count,
+        }

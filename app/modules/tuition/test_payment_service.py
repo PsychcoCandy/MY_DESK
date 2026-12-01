@@ -12,7 +12,8 @@ from app.modules.tuition.payment_service import (
     generate_monthly_dues,
     record_payment,
     get_student_fee_summary,
-    list_student_fee_summaries
+    list_student_fee_summaries,
+    waive_monthly_fees
 )
 
 class MonthlyDuesTests(unittest.TestCase):
@@ -779,3 +780,164 @@ class MonthlyDuesTests(unittest.TestCase):
                 student_id, "2026-12"
             )
 
+    def test_bulk_waives_fees_for_all_active_students(self):
+        alice_id = self.add_student(
+            "Alice", "2026-12-01", 1000, "2026-12"
+        )
+
+        bob_id = self.add_student(
+            "Bob", "2026-12-01", 1500, "2026-12"
+        )
+
+        result = waive_monthly_fees(
+            "2026-12",
+            "School holiday"
+        )
+
+        self.assertEqual(result["students_waived"], 2)
+        self.assertEqual(result["total_waived"], 2500)
+        self.assertEqual(result["dues_generated"], 2)
+
+        alice_summary = get_student_fee_summary(alice_id)
+        bob_summary = get_student_fee_summary(bob_id)
+
+        self.assertEqual(alice_summary["outstanding"], 0)
+        self.assertEqual(bob_summary["outstanding"], 0)
+        self.assertEqual(alice_summary["total_waived"], 1000)
+        self.assertEqual(bob_summary["total_waived"], 1500)
+
+    def test_bulk_waiver_skips_inactive_students(self):
+        active_id = self.add_student(
+            "Alice", "2026-12-01", 1000, "2026-12"
+        )
+
+        inactive_id = self.add_student(
+            "Bob", "2026-12-01", 1500, "2026-12",
+            is_active=0
+        )
+
+        self.create_due(inactive_id, "2026-12", 1500)
+
+        result = waive_monthly_fees("2026-12")
+
+        self.assertEqual(result["students_waived"], 1)
+        self.assertEqual(result["total_waived"], 1000)
+
+        active_summary = get_student_fee_summary(active_id)
+        inactive_summary = get_student_fee_summary(inactive_id)
+
+        self.assertEqual(active_summary["outstanding"], 0)
+        self.assertEqual(inactive_summary["outstanding"], 1500)
+        self.assertEqual(inactive_summary["total_waived"], 0)
+    def test_bulk_waiver_reallocates_existing_payments(self):
+        student_id = self.add_student(
+            "Rahul", "2026-12-01", 1000, "2026-12"
+        )
+
+        january_id = self.create_due(
+            student_id, "2027-01", 1000
+        )
+
+        # Generate December's due and record a payment of ₹1,500.
+        payment_service.generate_monthly_dues("2026-12")
+        self.record_test_payment(student_id, 1500)
+
+        result = waive_monthly_fees("2026-12")
+
+        self.assertEqual(result["students_waived"], 1)
+        self.assertEqual(result["total_waived"], 1000)
+
+        with self._connection() as connection:
+            allocations = connection.execute(
+                """
+                SELECT due_id, amount_allocated
+                FROM tuition_payment_allocations
+                WHERE payment_id IN (
+                    SELECT id
+                    FROM tuition_payments
+                    WHERE student_id = ?
+                )
+                """,
+                (student_id,)
+            ).fetchall()
+
+        self.assertEqual(len(allocations), 1)
+        self.assertEqual(allocations[0]["due_id"], january_id)
+        self.assertEqual(allocations[0]["amount_allocated"], 1000)
+
+        summary = get_student_fee_summary(student_id)
+
+        self.assertEqual(summary["total_received"], 1500)
+        self.assertEqual(summary["total_waived"], 1000)
+        self.assertEqual(summary["total_allocated"], 1000)
+        self.assertEqual(summary["advance_balance"], 500)
+        self.assertEqual(summary["outstanding"], 0)
+
+    def test_bulk_waiver_does_not_duplicate_existing_waivers(self):
+        student_id = self.add_student(
+            "Alice", "2026-12-01", 1000, "2026-12"
+        )
+
+        first = waive_monthly_fees("2026-12")
+        second = waive_monthly_fees("2026-12")
+
+        self.assertEqual(first["students_waived"], 1)
+        self.assertEqual(first["total_waived"], 1000)
+
+        self.assertEqual(second["students_waived"], 0)
+        self.assertEqual(second["total_waived"], 0)
+        self.assertEqual(second["dues_generated"], 0)
+
+        summary = get_student_fee_summary(student_id)
+
+        self.assertEqual(summary["total_waived"], 1000)
+        self.assertEqual(summary["outstanding"], 0)
+
+        with self._connection() as connection:
+            count = connection.execute(
+                """
+                SELECT COUNT(*)
+                FROM tuition_fee_waivers
+                """
+            ).fetchone()[0]
+
+        self.assertEqual(count, 1)
+
+    def test_bulk_waiver_rejects_invalid_inputs(self):
+        with self.assertRaises(ValueError):
+            waive_monthly_fees("2026-13")
+
+        with self.assertRaises(ValueError):
+            waive_monthly_fees("invalid")
+
+        with self.assertRaises(ValueError):
+            waive_monthly_fees("2026-12", reason=123)
+
+    def test_bulk_waiver_rolls_back_everything_on_failure(self):
+        self.add_student(
+            "Alice", "2026-12-01", 1000, "2026-12"
+        )
+
+        self.add_student(
+            "Bob", "2026-12-01", 1500, "2026-12"
+        )
+
+        with patch.object(
+            payment_service,
+            "_reallocate_student_payments",
+            side_effect=RuntimeError("Simulated failure")
+        ):
+            with self.assertRaises(RuntimeError):
+                waive_monthly_fees("2026-12")
+
+        with self._connection() as connection:
+            due_count = connection.execute(
+                "SELECT COUNT(*) FROM tuition_fee_dues"
+            ).fetchone()[0]
+
+            waiver_count = connection.execute(
+                "SELECT COUNT(*) FROM tuition_fee_waivers"
+            ).fetchone()[0]
+
+        self.assertEqual(due_count, 0)
+        self.assertEqual(waiver_count, 0)
