@@ -154,3 +154,188 @@ def list_students():
 
     return [dict(row) for row in rows]
 
+
+def get_student(student_id):
+    """Return one student's complete profile, including subjects."""
+
+    with get_connection() as connection:
+        row = connection.execute("""
+            SELECT
+                students.id,
+                students.name,
+                students.class_name,
+                students.school,
+                students.phone,
+                students.monthly_fee,
+                students.joining_date,
+                students.is_active,
+                students.created_at,
+                GROUP_CONCAT(subjects.name, ', ') AS subjects
+
+            FROM students
+
+            LEFT JOIN student_subjects
+                ON students.id = student_subjects.student_id
+
+            LEFT JOIN subjects
+                ON student_subjects.subject_id = subjects.id
+
+            WHERE students.id = ?
+
+            GROUP BY students.id
+        """, (student_id,)).fetchone()
+
+    return dict(row) if row else None
+
+
+
+def update_student(
+    student_id,
+    name,
+    class_name,
+    school,
+    subjects,
+    phone,
+    monthly_fee,
+):
+    """Update a student's details while preserving fee history."""
+
+    name = name.strip() if isinstance(name, str) else ""
+
+    if not name:
+        raise ValueError("Student name is required.")
+
+    if isinstance(monthly_fee, bool) or not isinstance(monthly_fee, int):
+        raise ValueError("Monthly fee must be a whole number of rupees.")
+
+    if monthly_fee < 0:
+        raise ValueError("Monthly fee cannot be negative.")
+
+    cleaned_subjects = []
+    seen_subjects = set()
+
+    for subject in subjects:
+        if not isinstance(subject, str):
+            continue
+
+        subject = subject.strip()
+
+        if subject and subject.casefold() not in seen_subjects:
+            cleaned_subjects.append(subject)
+            seen_subjects.add(subject.casefold())
+
+    if not cleaned_subjects:
+        raise ValueError("At least one subject is required.")
+
+    with get_connection() as connection:
+
+        student = connection.execute(
+            """
+            SELECT monthly_fee
+            FROM students
+            WHERE id = ?
+            """,
+            (student_id,),
+        ).fetchone()
+
+        if student is None:
+            raise ValueError("Student not found.")
+
+        connection.execute(
+            """
+            UPDATE students
+            SET name = ?,
+                class_name = ?,
+                school = ?,
+                phone = ?
+            WHERE id = ?
+            """,
+            (name, class_name, school, phone, student_id),
+        )
+
+        # Update fee history only when the fee changes.
+        if student["monthly_fee"] != monthly_fee:
+
+            effective_from = date.today().strftime("%Y-%m")
+
+            existing = connection.execute(
+                """
+                SELECT monthly_fee
+                FROM student_fee_history
+                WHERE student_id = ?
+                  AND effective_from = ?
+                """,
+                (student_id, effective_from),
+            ).fetchone()
+
+            if existing:
+                connection.execute(
+                    """
+                    UPDATE student_fee_history
+                    SET monthly_fee = ?
+                    WHERE student_id = ?
+                      AND effective_from = ?
+                    """,
+                    (monthly_fee, student_id, effective_from),
+                )
+            else:
+                connection.execute(
+                    """
+                    INSERT INTO student_fee_history (
+                        student_id,
+                        monthly_fee,
+                        effective_from
+                    )
+                    VALUES (?, ?, ?)
+                    """,
+                    (student_id, monthly_fee, effective_from),
+                )
+
+            connection.execute(
+                """
+                UPDATE students
+                SET monthly_fee = ?
+                WHERE id = ?
+                """,
+                (monthly_fee, student_id),
+            )
+
+        # Replace subject relationships.
+        connection.execute(
+            """
+            DELETE FROM student_subjects
+            WHERE student_id = ?
+            """,
+            (student_id,),
+        )
+
+        for subject in cleaned_subjects:
+
+            connection.execute(
+                """
+                INSERT OR IGNORE INTO subjects (name)
+                VALUES (?)
+                """,
+                (subject,),
+            )
+
+            subject_row = connection.execute(
+                """
+                SELECT id FROM subjects
+                WHERE name = ? COLLATE NOCASE
+                """,
+                (subject,),
+            ).fetchone()
+
+            connection.execute(
+                """
+                INSERT INTO student_subjects (
+                    student_id,
+                    subject_id
+                )
+                VALUES (?, ?)
+                """,
+                (student_id, subject_row["id"]),
+            )
+
+    return True

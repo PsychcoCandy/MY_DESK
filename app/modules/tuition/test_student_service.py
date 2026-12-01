@@ -5,8 +5,15 @@ import unittest
 from pathlib import Path
 from contextlib import contextmanager
 from unittest.mock import patch
+from app.database.db import get_connection
+from app.modules.tuition import student_service
 
-from app.modules.tuition.student_service import register_student, list_students
+from app.modules.tuition.student_service import (
+    register_student,
+    list_students,
+    get_student,
+    update_student,
+)
 
 
 class StudentRegistrationTests(unittest.TestCase):
@@ -261,6 +268,130 @@ class StudentRegistrationTests(unittest.TestCase):
             "English",
             "Mathematics",
         }
+
+
+    def test_get_student_returns_complete_profile(self):
+        student_id = register_student(
+            "Rahul",
+            "Class 8",
+            "ABC School",
+            ["English", "Mathematics"],
+            "9876543210",
+            500,
+            "2026-11-01",
+        )
+
+        student = get_student(student_id)
+
+        self.assertEqual(student["id"], student_id)
+        self.assertEqual(student["name"], "Rahul")
+        self.assertEqual(student["class_name"], "Class 8")
+        self.assertEqual(student["school"], "ABC School")
+        self.assertEqual(student["phone"], "9876543210")
+        self.assertEqual(student["monthly_fee"], 500)
+        self.assertEqual(student["joining_date"], "2026-11-01")
+        self.assertEqual(
+            set(student["subjects"].split(", ")),
+            {"English", "Mathematics"},
+        )
+
+    def test_get_student_returns_none_for_unknown_id(self):
+        student = get_student(9999)
+
+        self.assertIsNone(student)
+
+    
+    def test_update_student_changes_profile(self):
+        student_id = register_student(
+            "Rahul",
+            "Class 8",
+            "ABC School",
+            ["English", "Mathematics"],
+            "9876543210",
+            500,
+            "2026-11-01",
+        )
+
+        update_student(
+            student_id,
+            "Rahul Sharma",
+            "Class 9",
+            "XYZ School",
+            ["English", "Science"],
+            "9999999999",
+            500,
+        )
+
+        student = get_student(student_id)
+
+        self.assertEqual(student["name"], "Rahul Sharma")
+        self.assertEqual(student["class_name"], "Class 9")
+        self.assertEqual(student["school"], "XYZ School")
+        self.assertEqual(student["phone"], "9999999999")
+        self.assertEqual(
+            set(student["subjects"].split(", ")),
+            {"English", "Science"},
+        )
+
+    def test_update_student_preserves_fee_history(self):
+        student_id = register_student(
+            "Rahul",
+            "Class 8",
+            "ABC School",
+            ["English"],
+            "9876543210",
+            500,
+            "2026-11-01",
+        )
+
+        update_student(
+            student_id,
+            "Rahul",
+            "Class 8",
+            "ABC School",
+            ["English"],
+            "9876543210",
+            700,
+        )
+
+        with student_service.get_connection() as connection:
+            history = connection.execute(
+                """
+                SELECT monthly_fee
+                FROM student_fee_history
+                WHERE student_id = ?
+                ORDER BY effective_from
+                """,
+                (student_id,),
+            ).fetchall()
+
+        self.assertEqual(
+            [row["monthly_fee"] for row in history],
+            [500, 700],
+        )
+
+    def test_update_student_rejects_negative_fee(self):
+        student_id = register_student(
+            "Rahul",
+            "Class 8",
+            "ABC School",
+            ["English"],
+            "9876543210",
+            500,
+            "2026-11-01",
+        )
+
+        with self.assertRaises(ValueError):
+            update_student(
+                student_id,
+                "Rahul",
+                "Class 8",
+                "ABC School",
+                ["English"],
+                "9876543210",
+                -100,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

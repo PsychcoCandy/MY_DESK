@@ -11,7 +11,8 @@ from PySide6.QtWidgets import (
 )
 
 from app.modules.tuition.student_service import list_students
-
+from app.modules.tuition.student_profile import StudentProfile
+from PySide6.QtCore import Qt
 
 class StudentDirectory(QWidget):
 
@@ -83,6 +84,7 @@ class StudentDirectory(QWidget):
         self.table.horizontalHeader().setSectionResizeMode(
             QHeaderView.ResizeMode.Stretch
         )
+        self.table.cellDoubleClicked.connect(self.open_student_profile)
 
         layout.addLayout(header)
         layout.addWidget(self.search_input)
@@ -123,8 +125,26 @@ class StudentDirectory(QWidget):
             ]
 
             for column, value in enumerate(values):
-                self.table.setItem(
-                    row,
-                    column,
-                    QTableWidgetItem(str(value))
-                )
+                item = QTableWidgetItem(str(value))
+
+                if column == 0:
+                    item.setData(Qt.ItemDataRole.UserRole, student["id"])
+
+                self.table.setItem(row, column, item)
+
+    def open_student_profile(self, row, column):
+        item = self.table.item(row, 0)
+
+        if item is None:
+            return
+
+        student_id = item.data(Qt.ItemDataRole.UserRole)
+
+        if student_id is None:
+            return
+
+        dialog = StudentProfile(student_id, self)
+
+        if dialog.exec():
+            self.refresh()
+            
