@@ -8,7 +8,11 @@ from contextlib import contextmanager
 from unittest.mock import patch
 
 from app.modules.tuition import payment_service
-
+from app.modules.tuition.payment_service import (
+    generate_monthly_dues,
+    record_payment,
+    get_student_fee_summary,
+)
 
 class MonthlyDuesTests(unittest.TestCase):
 
@@ -22,7 +26,8 @@ class MonthlyDuesTests(unittest.TestCase):
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     name TEXT NOT NULL,
                     joining_date TEXT NOT NULL,
-                    is_active INTEGER NOT NULL DEFAULT 1
+                    monthly_fee INTEGER NOT NULL DEFAULT 0,
+                    is_active INTEGER DEFAULT 1
                 );
 
                 CREATE TABLE student_fee_history (
@@ -54,7 +59,7 @@ class MonthlyDuesTests(unittest.TestCase):
                     created_at TEXT DEFAULT CURRENT_TIMESTAMP,
                     FOREIGN KEY (student_id) REFERENCES students(id)
                 );
-                
+
             """)
         self.connection_patch = patch(
             "app.modules.tuition.payment_service.get_connection",
@@ -92,10 +97,15 @@ class MonthlyDuesTests(unittest.TestCase):
         with self._connection() as connection:
             cursor = connection.execute(
                 """
-                INSERT INTO students (name, joining_date, is_active)
-                VALUES (?, ?, ?)
+                INSERT INTO students (
+                    name,
+                    joining_date,
+                    monthly_fee,
+                    is_active
+                )
+                VALUES (?, ?, ?, ?)
                 """,
-                (name, joining_date, is_active)
+                (name, joining_date, monthly_fee, is_active)
             )
 
             student_id = cursor.lastrowid
@@ -235,6 +245,21 @@ class MonthlyDuesTests(unittest.TestCase):
                 (student_id, fee_month, amount_due)
             )
 
+    def create_payment(self, student_id, fee_month, amount):
+        with self._connection() as connection:
+            connection.execute(
+                """
+                INSERT INTO tuition_payments (
+                    student_id,
+                    fee_month,
+                    amount,
+                    payment_date
+                )
+                VALUES (?, ?, ?, ?)
+                """,
+                (student_id, fee_month, amount, "2026-12-01")
+            )
+
     def test_records_payment_successfully(self):
         student_id = self.add_student(
             "Rahul", "2026-11-01", 800, "2026-11"
@@ -330,3 +355,72 @@ class MonthlyDuesTests(unittest.TestCase):
             payment_service.record_payment(
                 student_id, "2026-12", 100
             )
+
+
+    def test_summary_for_student_with_no_dues(self):
+        student_id = self.add_student(
+            "Alice", "2026-12-01", 1000, "2026-12"
+        )
+
+        summary = get_student_fee_summary(student_id)
+
+        self.assertEqual(summary["total_dues"], 0)
+        self.assertEqual(summary["total_paid"], 0)
+        self.assertEqual(summary["outstanding"], 0)
+        self.assertEqual(summary["status"], "No dues")
+
+
+    def test_summary_for_unpaid_student(self):
+        student_id = self.add_student(
+            "Bob", "2026-12-01", 1000, "2026-12"
+        )
+        self.create_due(student_id, "2026-12", 1000)
+
+        summary = get_student_fee_summary(student_id)
+
+        self.assertEqual(summary["total_dues"], 1000)
+        self.assertEqual(summary["total_paid"], 0)
+        self.assertEqual(summary["outstanding"], 1000)
+        self.assertEqual(summary["status"], "Unpaid")
+
+
+    def test_summary_for_partially_paid_student(self):
+        student_id = self.add_student(
+            "Charlie", "2026-12-01", 1000, "2026-12"
+        )
+        self.create_due(student_id, "2026-12", 1000)
+        self.create_payment(student_id, "2026-12", 400)
+
+        summary = get_student_fee_summary(student_id)
+
+        self.assertEqual(summary["total_dues"], 1000)
+        self.assertEqual(summary["total_paid"], 400)
+        self.assertEqual(summary["outstanding"], 600)
+        self.assertEqual(summary["status"], "Partial")
+
+
+    def test_summary_for_fully_paid_student(self):
+        student_id = self.add_student(
+            "David", "2026-12-01", 1000, "2026-12"
+        )
+        self.create_due(student_id, "2026-12", 1000)
+        self.create_payment(student_id, "2026-12", 1000)
+
+        summary = get_student_fee_summary(student_id)
+
+        self.assertEqual(summary["total_dues"], 1000)
+        self.assertEqual(summary["total_paid"], 1000)
+        self.assertEqual(summary["outstanding"], 0)
+        self.assertEqual(summary["status"], "Paid")
+
+
+    def test_summary_rejects_invalid_student_id(self):
+        with self.assertRaises(ValueError):
+            get_student_fee_summary(0)
+
+
+    def test_summary_returns_none_for_missing_student(self):
+        summary = get_student_fee_summary(999)
+
+        self.assertIsNone(summary)
+

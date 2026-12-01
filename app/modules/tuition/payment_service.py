@@ -194,3 +194,67 @@ def record_payment(
         )
 
         return cursor.lastrowid
+
+
+def get_student_fee_summary(student_id):
+    """Return the overall tuition fee summary for one student."""
+
+    if (
+        isinstance(student_id, bool)
+        or not isinstance(student_id, int)
+        or student_id <= 0
+    ):
+        raise ValueError("Invalid student ID.")
+
+    with get_connection() as connection:
+        student = connection.execute(
+            """
+            SELECT
+                s.id,
+                s.name,
+                s.monthly_fee,
+                COALESCE(
+                    (
+                        SELECT SUM(d.amount_due)
+                        FROM tuition_fee_dues d
+                        WHERE d.student_id = s.id
+                    ), 0
+                ) AS total_dues,
+                COALESCE(
+                    (
+                        SELECT SUM(p.amount)
+                        FROM tuition_payments p
+                        WHERE p.student_id = s.id
+                    ), 0
+                ) AS total_paid
+            FROM students s
+            WHERE s.id = ?
+            """,
+            (student_id,)
+        ).fetchone()
+
+    if student is None:
+        return None
+
+    total_dues = student["total_dues"]
+    total_paid = student["total_paid"]
+    outstanding = total_dues - total_paid
+
+    if total_dues == 0:
+        status = "No dues"
+    elif outstanding == 0:
+        status = "Paid"
+    elif total_paid == 0:
+        status = "Unpaid"
+    else:
+        status = "Partial"
+
+    return {
+        "student_id": student["id"],
+        "name": student["name"],
+        "monthly_fee": student["monthly_fee"],
+        "total_dues": total_dues,
+        "total_paid": total_paid,
+        "outstanding": outstanding,
+        "status": status,
+    }
