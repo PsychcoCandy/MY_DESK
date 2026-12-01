@@ -595,3 +595,99 @@ def waive_monthly_fees(fee_month, reason=None):
             "total_waived": total_waived,
             "dues_generated": generated_count,
         }
+
+
+
+def preview_monthly_fee_waiver(fee_month):
+    """
+    Preview a bulk monthly fee waiver without modifying the database.
+    """
+
+    try:
+        parsed_month = date.fromisoformat(f"{fee_month}-01")
+    except (ValueError, TypeError):
+        raise ValueError("Fee month must use YYYY-MM format.")
+
+    if parsed_month.strftime("%Y-%m") != fee_month:
+        raise ValueError("Fee month must use YYYY-MM format.")
+
+    last_day = calendar.monthrange(
+        parsed_month.year,
+        parsed_month.month
+    )[1]
+
+    month_end = f"{fee_month}-{last_day:02d}"
+
+    with get_connection() as connection:
+
+        rows = connection.execute(
+            """
+            SELECT
+                s.id AS student_id,
+                s.name,
+                s.joining_date,
+
+                d.id AS due_id,
+                d.amount_due,
+
+                COALESCE((
+                    SELECT SUM(w.amount_waived)
+                    FROM tuition_fee_waivers w
+                    WHERE w.due_id = d.id
+                ), 0) AS already_waived,
+
+                (
+                    SELECT h.monthly_fee
+                    FROM student_fee_history h
+                    WHERE h.student_id = s.id
+                      AND h.effective_from <= ?
+                    ORDER BY h.effective_from DESC
+                    LIMIT 1
+                ) AS applicable_fee
+
+            FROM students s
+
+            LEFT JOIN tuition_fee_dues d
+                ON d.student_id = s.id
+                AND d.fee_month = ?
+
+            WHERE s.is_active = 1
+
+            ORDER BY s.name COLLATE NOCASE
+            """,
+            (fee_month, fee_month)
+        ).fetchall()
+
+    students_to_waive = set()
+    total_amount = 0
+    dues_to_generate = 0
+
+    for row in rows:
+
+        if row["due_id"] is not None:
+            remaining = (
+                row["amount_due"] - row["already_waived"]
+            )
+
+        else:
+            if (
+                row["applicable_fee"] is None
+                or row["joining_date"] > month_end
+            ):
+                continue
+
+            remaining = row["applicable_fee"]
+            dues_to_generate += 1
+
+        if remaining <= 0:
+            continue
+
+        students_to_waive.add(row["student_id"])
+        total_amount += remaining
+
+    return {
+        "fee_month": fee_month,
+        "students_to_waive": len(students_to_waive),
+        "total_amount": total_amount,
+        "dues_to_generate": dues_to_generate,
+    }

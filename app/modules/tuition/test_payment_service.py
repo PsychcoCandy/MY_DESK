@@ -13,7 +13,8 @@ from app.modules.tuition.payment_service import (
     record_payment,
     get_student_fee_summary,
     list_student_fee_summaries,
-    waive_monthly_fees
+    waive_monthly_fees,
+    preview_monthly_fee_waiver
 )
 
 class MonthlyDuesTests(unittest.TestCase):
@@ -941,3 +942,103 @@ class MonthlyDuesTests(unittest.TestCase):
 
         self.assertEqual(due_count, 0)
         self.assertEqual(waiver_count, 0)
+
+
+    def test_preview_includes_active_students_and_missing_dues(self):
+        self.add_student(
+            "Alice", "2026-12-01", 1000, "2026-12"
+        )
+        self.add_student(
+            "Bob", "2026-12-01", 1500, "2026-12"
+        )
+
+        result = preview_monthly_fee_waiver("2026-12")
+
+        self.assertEqual(result["students_to_waive"], 2)
+        self.assertEqual(result["total_amount"], 2500)
+        self.assertEqual(result["dues_to_generate"], 2)
+
+    def test_preview_excludes_inactive_students(self):
+        self.add_student(
+            "Alice", "2026-12-01", 1000, "2026-12"
+        )
+        inactive_id = self.add_student(
+            "Bob", "2026-12-01", 1500, "2026-12",
+            is_active=0
+        )
+
+        self.create_due(inactive_id, "2026-12", 1500)
+
+        result = preview_monthly_fee_waiver("2026-12")
+
+        self.assertEqual(result["students_to_waive"], 1)
+        self.assertEqual(result["total_amount"], 1000)
+        self.assertEqual(result["dues_to_generate"], 1)
+
+    def test_preview_deducts_existing_waivers(self):
+        student_id = self.add_student(
+            "Alice", "2026-12-01", 1000, "2026-12"
+        )
+
+        due_id = self.create_due(
+            student_id, "2026-12", 1000
+        )
+
+        with self._connection() as connection:
+            connection.execute(
+                """
+                INSERT INTO tuition_fee_waivers (
+                    due_id, amount_waived, reason
+                )
+                VALUES (?, ?, ?)
+                """,
+                (due_id, 300, "Partial waiver")
+            )
+
+        result = preview_monthly_fee_waiver("2026-12")
+
+        self.assertEqual(result["students_to_waive"], 1)
+        self.assertEqual(result["total_amount"], 700)
+        self.assertEqual(result["dues_to_generate"], 0)
+
+    def test_preview_excludes_students_who_join_later(self):
+        self.add_student(
+            "Alice", "2027-01-15", 1000, "2027-01"
+        )
+
+        result = preview_monthly_fee_waiver("2026-12")
+
+        self.assertEqual(result["students_to_waive"], 0)
+        self.assertEqual(result["total_amount"], 0)
+        self.assertEqual(result["dues_to_generate"], 0)
+
+    def test_preview_does_not_modify_database(self):
+        student_id = self.add_student(
+            "Alice", "2026-12-01", 1000, "2026-12"
+        )
+
+        self.create_due(student_id, "2026-12", 1000)
+
+        with self._connection() as connection:
+            dues_before = connection.execute(
+                "SELECT COUNT(*) FROM tuition_fee_dues"
+            ).fetchone()[0]
+
+            waivers_before = connection.execute(
+                "SELECT COUNT(*) FROM tuition_fee_waivers"
+            ).fetchone()[0]
+
+        preview_monthly_fee_waiver("2026-12")
+
+        with self._connection() as connection:
+            dues_after = connection.execute(
+                "SELECT COUNT(*) FROM tuition_fee_dues"
+            ).fetchone()[0]
+
+            waivers_after = connection.execute(
+                "SELECT COUNT(*) FROM tuition_fee_waivers"
+            ).fetchone()[0]
+
+        self.assertEqual(dues_before, dues_after)
+        self.assertEqual(waivers_before, waivers_after)
+

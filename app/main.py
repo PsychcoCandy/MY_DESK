@@ -3,11 +3,11 @@ import sys
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QFrame,
     QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    QStackedWidget
+    QStackedWidget, QScrollArea
 )
 from PySide6.QtCore import Qt
 from app.modules.tuition.student_form import StudentForm
-
+from app.modules.tuition.bulk_fee_waiver import BulkFeeWaiver
 
 class MyDesk(QMainWindow):
     def __init__(self):
@@ -294,9 +294,32 @@ class MyDesk(QMainWindow):
 
         return page
 
+    
+    
     def create_tuition_page(self):
         page = QWidget()
-        layout = QVBoxLayout(page)
+        page_layout = QVBoxLayout(page)
+        page_layout.setContentsMargins(0, 0, 0, 0)
+
+        scroll_area = QScrollArea()
+        scroll_area.setWidgetResizable(True)
+        scroll_area.setFrameShape(QFrame.Shape.NoFrame)
+        scroll_area.setStyleSheet("""
+            QScrollArea {
+                background-color: #0F172A;
+                border: none;
+            }
+
+            QScrollArea > QWidget > QWidget {
+                background-color: #0F172A;
+            }
+        """)
+
+        content_widget = QWidget()
+        content_widget.setStyleSheet("""
+            background-color: #0F172A;
+        """)
+        layout = QVBoxLayout(content_widget)
         layout.setContentsMargins(40, 35, 40, 35)
         layout.setSpacing(18)
 
@@ -327,7 +350,21 @@ class MyDesk(QMainWindow):
         add_button.setObjectName("openButton")
         add_button.setCursor(Qt.CursorShape.PointingHandCursor)
         add_button.clicked.connect(self.open_student_form)
+        add_button.setStyleSheet("""
+            QPushButton {
+                background-color: #356CCB;
+                color: white;
+                border: none;
+                border-radius: 7px;
+                padding: 11px 18px;
+                font-weight: bold;
+            }
 
+            QPushButton:hover {
+                background-color: #477FDF;
+            }
+        """)
+        
         content_layout.addWidget(title)
         content_layout.addWidget(subtitle)
         content_layout.addWidget(add_button)
@@ -343,14 +380,30 @@ class MyDesk(QMainWindow):
         directory_layout.setContentsMargins(25, 25, 25, 25)
         directory_layout.addWidget(self.student_directory)
 
+        # Bulk fee waiver
+        self.bulk_fee_waiver = BulkFeeWaiver()
+
+        waiver_card = QFrame()
+        waiver_card.setObjectName("moduleCard")
+
+        waiver_layout = QVBoxLayout(waiver_card)
+        waiver_layout.setContentsMargins(25, 25, 25, 25)
+        waiver_layout.addWidget(self.bulk_fee_waiver)
+
         layout.addWidget(heading)
         layout.addWidget(description)
         layout.addSpacing(20)
         layout.addWidget(content)
         layout.addWidget(directory_card)
+        layout.addWidget(waiver_card)
+        layout.addStretch()
 
+        scroll_area.setWidget(content_widget)
+        page_layout.addWidget(scroll_area)
 
         return page
+
+
 
 
     def open_student_form(self):
