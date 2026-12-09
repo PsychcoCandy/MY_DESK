@@ -8,8 +8,9 @@ from unittest.mock import patch
 
 from app.modules.tuition.attendance_service import (
     get_batch_attendance_report,
+    get_batch_attendance_rankings,
+    get_attendance_dashboard,
 )
-
 
 class BatchAttendanceReportTests(unittest.TestCase):
 
@@ -408,3 +409,208 @@ class BatchAttendanceReportTests(unittest.TestCase):
             report["students"][0]["daily_details"][0]["date"],
             "2026-01-05",
         )
+
+
+    def test_batch_rankings_returns_students_in_correct_order(self):
+        self._create_batch_schedule([0])
+
+        self._create_student(2, "Student B")
+        self._create_student(3, "Student C")
+
+        with self._connection() as connection:
+            for student_id in (2, 3):
+                connection.execute(
+                    """
+                    INSERT INTO student_batch_history (
+                        student_id,
+                        batch_id,
+                        start_date,
+                        end_date
+                    )
+                    VALUES (?, 1, '2026-01-01', NULL)
+                    """,
+                    (student_id,),
+                )
+
+        # Student 1: 2 present, 0 absent (100%)
+        self._mark_attendance("2026-01-05", "present", student_id=1)
+        self._mark_attendance("2026-01-12", "present", student_id=1)
+
+        # Student 2: 1 present, 1 absent (50%)
+        self._mark_attendance("2026-01-05", "present", student_id=2)
+        self._mark_attendance("2026-01-12", "absent", student_id=2)
+
+        # Student 3: 0 present, 2 absent (0%)
+        self._mark_attendance("2026-01-05", "absent", student_id=3)
+        self._mark_attendance("2026-01-12", "absent", student_id=3)
+
+        rankings = get_batch_attendance_rankings(
+            1,
+            "2026-01-01",
+            "2026-01-31",
+        )
+
+        self.assertEqual(
+            [
+                item["student_id"]
+                for item in rankings["best_attendance"]
+            ],
+            [1, 2, 3],
+        )
+
+        self.assertEqual(
+            [
+                item["student_id"]
+                for item in rankings["most_absences"]
+            ],
+            [3, 2, 1],
+        )
+
+    def test_rankings_handle_unmarked_and_leave_only_students(self):
+        self._create_batch_schedule([0])
+
+        self._create_student(2, "Student B")
+        self._create_student(3, "Student C")
+        self._create_student(4, "Student D")
+
+        with self._connection() as connection:
+            for student_id in (2, 3, 4):
+                connection.execute(
+                    """
+                    INSERT INTO student_batch_history (
+                        student_id,
+                        batch_id,
+                        start_date,
+                        end_date
+                    )
+                    VALUES (?, 1, '2026-01-01', NULL)
+                    """,
+                    (student_id,),
+                )
+
+        self._mark_attendance("2026-01-05", "present", student_id=1)
+
+        self._mark_attendance("2026-01-05", "leave", student_id=2)
+        self._mark_attendance("2026-01-12", "leave", student_id=2)
+
+        self._mark_attendance("2026-01-05", "absent", student_id=3)
+
+        rankings = get_batch_attendance_rankings(
+            1,
+            "2026-01-01",
+            "2026-01-31",
+        )
+
+        self.assertEqual(
+            [item["student_id"] for item in rankings["best_attendance"]],
+            [1, 3],
+        )
+
+        self.assertEqual(
+            [item["student_id"] for item in rankings["most_absences"]],
+            [3, 2, 4, 1],
+        )
+
+        self.assertEqual(
+            [item["student_id"] for item in rankings["most_leaves"]],
+            [2, 3, 4, 1],
+        )
+
+
+    def test_batch_rankings_reject_invalid_batch_id(self):
+        for batch_id in (0, -1, True, "1", None):
+            with self.subTest(batch_id=batch_id):
+                with self.assertRaises(ValueError):
+                    get_batch_attendance_rankings(
+                        batch_id,
+                        "2026-01-01",
+                        "2026-01-31",
+                    )
+
+
+    def test_attendance_dashboard_returns_zero_statistics(self):
+        dashboard = get_attendance_dashboard(
+            "2026-01-01",
+            "2026-01-31",
+        )
+
+        self.assertEqual(dashboard["total_batches"], 0)
+        self.assertEqual(dashboard["total_students"], 0)
+        self.assertEqual(dashboard["present_days"], 0)
+        self.assertEqual(dashboard["absent_days"], 0)
+        self.assertEqual(dashboard["leave_days"], 0)
+        self.assertEqual(dashboard["unmarked_days"], 0)
+        self.assertEqual(dashboard["cancelled_days"], 0)
+        self.assertEqual(dashboard["counted_days"], 0)
+        self.assertEqual(dashboard["attendance_percentage"], 0)
+        self.assertEqual(dashboard["batches"], [])
+
+
+    def test_dashboard_aggregates_multiple_batches_and_unique_students(self):
+        self._create_batch_schedule([0])
+        self._create_student(2, "Student B")
+
+        with self._connection() as connection:
+            connection.execute(
+                """
+                INSERT INTO batches (id, name)
+                VALUES (2, 'Batch B')
+                """
+            )
+
+            # Student 1 transfers from Batch A to Batch B.
+            connection.execute(
+                """
+                UPDATE student_batch_history
+                SET end_date = '2026-01-12'
+                WHERE student_id = 1
+                """
+            )
+
+            connection.execute(
+                """
+                INSERT INTO student_batch_history (
+                    student_id, batch_id, start_date, end_date
+                )
+                VALUES
+                    (1, 2, '2026-01-12', NULL),
+                    (2, 2, '2026-01-01', NULL)
+                """
+            )
+
+            connection.execute(
+                """
+                INSERT INTO batch_schedule_periods (
+                    id, batch_id, start_date, end_date
+                )
+                VALUES (2, 2, '2026-01-01', NULL)
+                """
+            )
+
+            connection.execute(
+                """
+                INSERT INTO batch_schedule_days (
+                    schedule_period_id, weekday
+                )
+                VALUES (2, 0)
+                """
+            )
+
+        self._mark_attendance("2026-01-05", "present", student_id=1)
+        self._mark_attendance("2026-01-12", "absent", student_id=1)
+        self._mark_attendance("2026-01-05", "present", student_id=2)
+
+        dashboard = get_attendance_dashboard(
+            "2026-01-01",
+            "2026-01-31",
+        )
+
+        self.assertEqual(dashboard["total_batches"], 2)
+        self.assertEqual(dashboard["total_students"], 2)
+        self.assertEqual(dashboard["scheduled_days"], 8)
+        self.assertEqual(dashboard["present_days"], 2)
+        self.assertEqual(dashboard["absent_days"], 1)
+        self.assertEqual(dashboard["unmarked_days"], 5)
+        self.assertEqual(dashboard["counted_days"], 3)
+        self.assertEqual(dashboard["attendance_percentage"], 66.67)
+        self.assertEqual(len(dashboard["batches"]), 2)

@@ -830,3 +830,147 @@ def get_batch_attendance_report(batch_id, start_date, end_date):
             ),
             "students": student_reports,
         }
+
+
+def get_batch_attendance_rankings(batch_id, start_date, end_date):
+    """Return attendance rankings for students in a batch."""
+
+    report = get_batch_attendance_report(
+        batch_id,
+        start_date,
+        end_date,
+    )
+
+    students = report["students"]
+
+    # Best attendance: highest percentage first.
+    # Students with zero counted days are excluded.
+    best_attendance = sorted(
+        (
+            student
+            for student in students
+            if student["counted_days"] > 0
+        ),
+        key=lambda student: (
+            -student["attendance_percentage"],
+            student["student_name"].casefold(),
+            student["student_id"],
+        ),
+    )
+
+    # Most absences: highest absent-day count first.
+    # All students are included.
+    most_absences = sorted(
+        students,
+        key=lambda student: (
+            -student["absent_days"],
+            student["student_name"].casefold(),
+            student["student_id"],
+        ),
+    )
+
+    # Most leaves: highest leave-day count first.
+    # All students are included.
+    most_leaves = sorted(
+        students,
+        key=lambda student: (
+            -student["leave_days"],
+            student["student_name"].casefold(),
+            student["student_id"],
+        ),
+    )
+
+    return {
+        "batch_id": report["batch_id"],
+        "batch_name": report["batch_name"],
+        "start_date": report["start_date"],
+        "end_date": report["end_date"],
+        "best_attendance": best_attendance,
+        "most_absences": most_absences,
+        "most_leaves": most_leaves,
+    }
+
+
+def get_attendance_dashboard(start_date, end_date):
+    """Return attendance statistics across all batches."""
+
+    start_date, end_date = validate_date_range(
+        start_date, end_date
+    )
+
+    today = date.today().isoformat()
+    report_end_date = min(end_date, today)
+
+    with get_connection() as connection:
+        batches = connection.execute(
+            """
+            SELECT id, name
+            FROM batches
+            ORDER BY name, id
+            """
+        ).fetchall()
+
+    batch_reports = []
+
+    totals = {
+        "scheduled_days": 0,
+        "present_days": 0,
+        "absent_days": 0,
+        "leave_days": 0,
+        "unmarked_days": 0,
+        "cancelled_days": 0,
+        "counted_days": 0,
+    }
+
+    unique_students = set()
+
+    for batch in batches:
+        report = get_batch_attendance_report(
+            batch["id"],
+            start_date,
+            end_date,
+        )
+
+        for key in totals:
+            totals[key] += report[key]
+
+        for student in report["students"]:
+            unique_students.add(student["student_id"])
+
+        batch_reports.append({
+            "batch_id": report["batch_id"],
+            "batch_name": report["batch_name"],
+            "total_students": report["total_students"],
+            "scheduled_days": report["scheduled_days"],
+            "present_days": report["present_days"],
+            "absent_days": report["absent_days"],
+            "leave_days": report["leave_days"],
+            "unmarked_days": report["unmarked_days"],
+            "cancelled_days": report["cancelled_days"],
+            "counted_days": report["counted_days"],
+            "attendance_percentage": report[
+                "attendance_percentage"
+            ],
+        })
+
+    counted_days = (
+        totals["present_days"] + totals["absent_days"]
+    )
+
+    attendance_percentage = (
+        totals["present_days"] / counted_days * 100
+        if counted_days
+        else 0
+    )
+
+    return {
+        "start_date": start_date,
+        "end_date": report_end_date,
+        "total_batches": len(batch_reports),
+        "total_students": len(unique_students),
+        **totals,
+        "attendance_percentage": round(
+            attendance_percentage, 2
+        ),
+        "batches": batch_reports,
+    }
