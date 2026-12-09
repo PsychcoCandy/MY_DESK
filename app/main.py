@@ -1,4 +1,5 @@
 from app.modules.tuition.student_directory import StudentDirectory
+from app.modules.tuition.attendance_screen import AttendanceScreen
 import sys
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QFrame,
@@ -8,6 +9,11 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt
 from app.modules.tuition.student_form import StudentForm
 from app.modules.tuition.bulk_fee_waiver import BulkFeeWaiver
+from app.database.db import initialize_database
+from app.modules.tuition.batch_management import BatchManagement
+from app.modules.tuition.student_batch_assignment import StudentBatchAssignment
+from app.modules.tuition.batch_schedule_management import BatchScheduleManagement
+from app.modules.tuition.calendar_management import CalendarManagement
 
 class MyDesk(QMainWindow):
     def __init__(self):
@@ -380,6 +386,49 @@ class MyDesk(QMainWindow):
         directory_layout.setContentsMargins(25, 25, 25, 25)
         directory_layout.addWidget(self.student_directory)
 
+
+        # Attendance manager
+        attendance_card = QFrame()
+        attendance_card.setObjectName("moduleCard")
+
+        attendance_layout = QVBoxLayout(attendance_card)
+        attendance_layout.setContentsMargins(25, 25, 25, 25)
+        attendance_layout.setSpacing(12)
+
+        attendance_title = QLabel("Attendance Management")
+        attendance_title.setObjectName("cardTitle")
+
+        attendance_subtitle = QLabel(
+            "Record daily attendance and manage student presence by batch."
+        )
+        attendance_subtitle.setObjectName("cardDescription")
+
+        attendance_button = QPushButton("Open Attendance Manager")
+        attendance_button.setObjectName("openButton")
+        attendance_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        attendance_button.setStyleSheet("""
+            QPushButton {
+                background-color: #356CCB;
+                color: white;
+                border: none;
+                border-radius: 7px;
+                padding: 11px 18px;
+                font-weight: bold;
+            }
+
+            QPushButton:hover {
+                background-color: #477FDF;
+            }
+        """)
+        attendance_button.clicked.connect(
+            self.open_attendance_screen
+        )
+
+        attendance_layout.addWidget(attendance_title)
+        attendance_layout.addWidget(attendance_subtitle)
+        attendance_layout.addWidget(attendance_button)
+
+
         # Bulk fee waiver
         self.bulk_fee_waiver = BulkFeeWaiver()
 
@@ -395,6 +444,183 @@ class MyDesk(QMainWindow):
         layout.addSpacing(20)
         layout.addWidget(content)
         layout.addWidget(directory_card)
+
+        # Batch Management
+        batch_card = QFrame()
+        batch_card.setObjectName("moduleCard")
+
+        batch_layout = QVBoxLayout(batch_card)
+        batch_layout.setContentsMargins(25, 25, 25, 25)
+        batch_layout.setSpacing(12)
+
+        batch_title = QLabel("Batch Management")
+        batch_title.setObjectName("cardTitle")
+
+        batch_subtitle = QLabel(
+            "Create batches, manage weekly schedules and organize students."
+        )
+        batch_subtitle.setObjectName("cardDescription")
+
+        batch_button = QPushButton("Open Batch Management")
+        batch_button.setObjectName("openButton")
+        batch_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        batch_button.setStyleSheet("""
+            QPushButton {
+                background-color: #356CCB;
+                color: white;
+                border: none;
+                border-radius: 7px;
+                padding: 11px 18px;
+                font-weight: bold;
+            }
+
+            QPushButton:hover {
+                background-color: #477FDF;
+            }
+        """)
+
+        batch_button.clicked.connect(self.open_batch_management)
+
+        batch_layout.addWidget(batch_title)
+        batch_layout.addWidget(batch_subtitle)
+        batch_layout.addWidget(batch_button)
+
+        layout.addWidget(batch_card)
+
+        # Student Batch Assignment
+        assignment_card = QFrame()
+        assignment_card.setObjectName("moduleCard")
+
+        assignment_layout = QVBoxLayout(assignment_card)
+        assignment_layout.setContentsMargins(25, 25, 25, 25)
+        assignment_layout.setSpacing(12)
+
+        assignment_title = QLabel("Student Batch Assignment")
+        assignment_title.setObjectName("cardTitle")
+
+        assignment_subtitle = QLabel(
+            "Assign students to batches or transfer them "
+            "while preserving assignment history."
+        )
+        assignment_subtitle.setObjectName("cardDescription")
+
+        assignment_button = QPushButton("Open Student Batch Assignment")
+        assignment_button.setObjectName("openButton")
+        assignment_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        assignment_button.setStyleSheet("""
+            QPushButton {
+                background-color: #356CCB;
+                color: white;
+                border: none;
+                border-radius: 7px;
+                padding: 11px 18px;
+                font-weight: bold;
+            }
+
+            QPushButton:hover {
+                background-color: #477FDF;
+            }
+        """)
+
+        assignment_button.clicked.connect(
+            self.open_student_batch_assignment
+        )
+
+        assignment_layout.addWidget(assignment_title)
+        assignment_layout.addWidget(assignment_subtitle)
+        assignment_layout.addWidget(assignment_button)
+
+        layout.addWidget(assignment_card)
+
+        # Batch Schedule Management
+        schedule_card = QFrame()
+        schedule_card.setObjectName("moduleCard")
+
+        schedule_layout = QVBoxLayout(schedule_card)
+        schedule_layout.setContentsMargins(25, 25, 25, 25)
+        schedule_layout.setSpacing(12)
+
+        schedule_title = QLabel("Batch Schedule Management")
+        schedule_title.setObjectName("cardTitle")
+
+        schedule_subtitle = QLabel(
+            "Update weekly working days and view previous schedule history."
+        )
+        schedule_subtitle.setObjectName("cardDescription")
+
+        schedule_button = QPushButton("Open Batch Schedule Management")
+        schedule_button.setObjectName("openButton")
+        schedule_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        schedule_button.setStyleSheet("""
+            QPushButton {
+                background-color: #356CCB;
+                color: white;
+                border: none;
+                border-radius: 7px;
+                padding: 11px 18px;
+                font-weight: bold;
+            }
+
+            QPushButton:hover {
+                background-color: #477FDF;
+            }
+        """)
+
+        schedule_button.clicked.connect(
+            self.open_batch_schedule_management
+        )
+
+        schedule_layout.addWidget(schedule_title)
+        schedule_layout.addWidget(schedule_subtitle)
+        schedule_layout.addWidget(schedule_button)
+
+        layout.addWidget(schedule_card)
+
+        # Holiday & Teacher Leave Calendar
+        calendar_card = QFrame()
+        calendar_card.setObjectName("moduleCard")
+
+        calendar_layout = QVBoxLayout(calendar_card)
+        calendar_layout.setContentsMargins(25, 25, 25, 25)
+        calendar_layout.setSpacing(12)
+
+        calendar_title = QLabel("Holiday & Teacher Leave Calendar")
+        calendar_title.setObjectName("cardTitle")
+
+        calendar_subtitle = QLabel(
+            "Manage public holidays, teacher leave and batch-specific cancellations."
+        )
+        calendar_subtitle.setObjectName("cardDescription")
+
+        calendar_button = QPushButton("Open Holiday Calendar")
+        calendar_button.setObjectName("openButton")
+        calendar_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        calendar_button.setStyleSheet("""
+            QPushButton {
+                background-color: #356CCB;
+                color: white;
+                border: none;
+                border-radius: 7px;
+                padding: 11px 18px;
+                font-weight: bold;
+            }
+
+            QPushButton:hover {
+                background-color: #477FDF;
+            }
+        """)
+
+        calendar_button.clicked.connect(
+            self.open_calendar_management
+        )
+
+        calendar_layout.addWidget(calendar_title)
+        calendar_layout.addWidget(calendar_subtitle)
+        calendar_layout.addWidget(calendar_button)
+
+        layout.addWidget(calendar_card)
+
+        layout.addWidget(attendance_card)
         layout.addWidget(waiver_card)
         layout.addStretch()
 
@@ -404,14 +630,38 @@ class MyDesk(QMainWindow):
         return page
 
 
-
-
     def open_student_form(self):
         dialog = StudentForm(self)
 
         if dialog.exec():
             self.student_directory.refresh()
-            
+
+    def open_attendance_screen(self):
+        """Open the attendance manager."""
+
+        dialog = AttendanceScreen(self)
+        dialog.exec()
+
+    def open_batch_management(self):
+        """Open the batch management screen."""
+
+        dialog = BatchManagement(self)
+        dialog.exec()
+
+    def open_student_batch_assignment(self):
+        """Open the student batch assignment screen."""
+
+        dialog = StudentBatchAssignment(self)
+        dialog.exec()
+
+    def open_batch_schedule_management(self):
+        dialog = BatchScheduleManagement(self)
+        dialog.exec()
+
+    def open_calendar_management(self):
+        dialog = CalendarManagement(self)
+        dialog.exec()
+
     def navigate(self, index):
         self.pages.setCurrentIndex(index)
 
@@ -422,6 +672,8 @@ class MyDesk(QMainWindow):
 
 
 if __name__ == "__main__":
+    initialize_database()
+
     app = QApplication(sys.argv)
 
     window = MyDesk()

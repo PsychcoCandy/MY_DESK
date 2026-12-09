@@ -974,3 +974,90 @@ def get_attendance_dashboard(start_date, end_date):
         ),
         "batches": batch_reports,
     }
+
+def get_batch_attendance_roster(batch_id, attendance_date):
+    """Return active students scheduled in a batch on a given date."""
+
+    if (
+        isinstance(batch_id, bool)
+        or not isinstance(batch_id, int)
+        or batch_id <= 0
+    ):
+        raise ValueError("Invalid batch ID.")
+
+    attendance_date = validate_attendance_date(attendance_date)
+
+    with get_connection() as connection:
+
+        batch = connection.execute(
+            """
+            SELECT id
+            FROM batches
+            WHERE id = ?
+              AND is_active = 1
+            """,
+            (batch_id,),
+        ).fetchone()
+
+        if batch is None:
+            raise ValueError("Active batch not found.")
+
+        students = connection.execute(
+            """
+            SELECT
+                s.id AS student_id,
+                s.name,
+                s.class_name,
+                s.joining_date,
+                a.status,
+                a.notes
+            FROM students s
+
+            INNER JOIN student_batch_history h
+                ON s.id = h.student_id
+
+            LEFT JOIN student_attendance a
+                ON s.id = a.student_id
+                AND a.attendance_date = ?
+
+            WHERE s.is_active = 1
+              AND h.batch_id = ?
+              AND h.start_date <= ?
+              AND (
+                  h.end_date IS NULL
+                  OR h.end_date > ?
+              )
+
+            ORDER BY s.name COLLATE NOCASE
+            """,
+            (
+                attendance_date,
+                batch_id,
+                attendance_date,
+                attendance_date,
+            ),
+        ).fetchall()
+
+        roster = []
+
+        for student in students:
+
+            student = dict(student)
+
+            if student["joining_date"] > attendance_date:
+                continue
+
+            calendar = _get_student_schedule_calendar(
+                connection,
+                student["student_id"],
+                attendance_date,
+                attendance_date,
+                filter_batch_id=batch_id,
+            )
+
+            if attendance_date not in calendar["scheduled_dates"]:
+                continue
+
+            roster.append(student)
+
+    return roster

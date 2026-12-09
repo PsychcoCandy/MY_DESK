@@ -96,6 +96,37 @@ class StudentForm(QDialog):
 
         self.joining_date_input = QDateEdit()
         self.joining_date_input.setCalendarPopup(True)
+
+        self.joining_date_input.calendarWidget().setStyleSheet("""
+            QCalendarWidget QWidget {
+                background-color: #172033;
+                color: #F1F5F9;
+            }
+
+            QCalendarWidget QToolButton {
+                background-color: #263449;
+                color: white;
+                padding: 5px;
+                border: none;
+            }
+
+            QCalendarWidget QToolButton:hover {
+                background-color: #356CCB;
+            }
+
+            QCalendarWidget QSpinBox {
+                background-color: #263449;
+                color: white;
+            }
+
+            QCalendarWidget QAbstractItemView {
+                background-color: #172033;
+                color: #F1F5F9;
+                selection-background-color: #356CCB;
+                selection-color: white;
+            }
+        """)
+
         self.joining_date_input.setDisplayFormat("dd MMM yyyy")
         self.joining_date_input.setDate(QDate.currentDate())
 
