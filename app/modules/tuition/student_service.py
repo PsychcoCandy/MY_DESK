@@ -339,3 +339,42 @@ def update_student(
             )
 
     return True
+
+
+def set_student_active_status(student_id, is_active):
+    """Activate or deactivate a student without deleting their records."""
+
+    if (
+        isinstance(student_id, bool)
+        or not isinstance(student_id, int)
+        or student_id <= 0
+    ):
+        raise ValueError("Invalid student ID.")
+
+    if not isinstance(is_active, bool):
+        raise ValueError("Student status must be True or False.")
+
+    with get_connection() as connection:
+
+        student = connection.execute(
+            """
+            SELECT id
+            FROM students
+            WHERE id = ?
+            """,
+            (student_id,),
+        ).fetchone()
+
+        if student is None:
+            raise ValueError("Student not found.")
+
+        connection.execute(
+            """
+            UPDATE students
+            SET is_active = ?
+            WHERE id = ?
+            """,
+            (int(is_active), student_id),
+        )
+
+    return True

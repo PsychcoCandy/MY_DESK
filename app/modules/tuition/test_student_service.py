@@ -13,6 +13,7 @@ from app.modules.tuition.student_service import (
     list_students,
     get_student,
     update_student,
+    set_student_active_status
 )
 
 
@@ -300,7 +301,7 @@ class StudentRegistrationTests(unittest.TestCase):
 
         self.assertIsNone(student)
 
-    
+
     def test_update_student_changes_profile(self):
         student_id = register_student(
             "Rahul",
@@ -393,7 +394,39 @@ class StudentRegistrationTests(unittest.TestCase):
             )
 
 
+    def test_deactivate_student(self):
+        student_id = register_student(
+            "Rahul", "Class 8", "School",
+            ["English"], "", 500, "2026-11-01"
+        )
+
+        set_student_active_status(student_id, False)
+
+        student = get_student(student_id)
+
+        self.assertEqual(student["is_active"], 0)
+
+    def test_reactivate_student(self):
+        student_id = register_student(
+            "Rahul", "Class 8", "School",
+            ["English"], "", 500, "2026-11-01"
+        )
+
+        set_student_active_status(student_id, False)
+        set_student_active_status(student_id, True)
+
+        student = get_student(student_id)
+
+        self.assertEqual(student["is_active"], 1)
+
+    def test_invalid_student_id_rejected_for_status_change(self):
+        with self.assertRaises(ValueError):
+            set_student_active_status(0, False)
+
+    def test_unknown_student_rejected_for_status_change(self):
+        with self.assertRaises(ValueError):
+            set_student_active_status(9999, False)
+
+
 if __name__ == "__main__":
     unittest.main()
-
-    

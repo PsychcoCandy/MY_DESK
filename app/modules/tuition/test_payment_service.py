@@ -14,7 +14,8 @@ from app.modules.tuition.payment_service import (
     get_student_fee_summary,
     list_student_fee_summaries,
     waive_monthly_fees,
-    preview_monthly_fee_waiver
+    preview_monthly_fee_waiver,
+    list_student_payment_history
 )
 
 class MonthlyDuesTests(unittest.TestCase):
@@ -80,7 +81,7 @@ class MonthlyDuesTests(unittest.TestCase):
                     UNIQUE (student_id, fee_month),
                     FOREIGN KEY (student_id) REFERENCES students(id)
                 );
-            
+
 
                 CREATE TABLE tuition_payments (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -266,7 +267,7 @@ class MonthlyDuesTests(unittest.TestCase):
             payment_service.generate_monthly_dues("2026-13")
 
 
-    
+
     def create_due(self, student_id, fee_month, amount_due):
         with self._connection() as connection:
             cursor = connection.execute(
@@ -283,7 +284,7 @@ class MonthlyDuesTests(unittest.TestCase):
 
             return cursor.lastrowid
 
-    
+
     def create_payment(self, student_id, fee_month, amount):
         with self._connection() as connection:
             cursor = connection.execute(
@@ -314,7 +315,7 @@ class MonthlyDuesTests(unittest.TestCase):
             return payment_id
 
 
-    
+
     def test_records_payment_successfully(self):
         student_id = self.add_student(
             "Rahul", "2026-11-01", 800, "2026-11"
@@ -341,7 +342,7 @@ class MonthlyDuesTests(unittest.TestCase):
         self.assertEqual(row["payment_date"], "2026-12-01")
 
 
-    
+
     def test_allows_multiple_partial_payments(self):
         student_id = self.add_student(
             "Rahul", "2026-11-01", 800, "2026-11"
@@ -374,7 +375,7 @@ class MonthlyDuesTests(unittest.TestCase):
         self.assertEqual(total, 500)
         self.assertEqual(allocated, 500)
 
-    
+
     def test_allows_payment_exceeding_balance_as_advance(self):
         student_id = self.add_student(
             "Rahul", "2026-11-01", 800, "2026-11"
@@ -1042,3 +1043,46 @@ class MonthlyDuesTests(unittest.TestCase):
         self.assertEqual(dues_before, dues_after)
         self.assertEqual(waivers_before, waivers_after)
 
+    def test_payment_history_returns_newest_first(self):
+        student_id = self.add_student(
+            "Alice", "2026-01-01", 1000, "2026-01"
+        )
+
+        record_payment(
+            student_id, 500,
+            payment_date="2026-12-01",
+            notes="December payment"
+        )
+
+        record_payment(
+            student_id, 300,
+            payment_date="2026-11-01",
+            notes="November payment"
+        )
+
+        history = list_student_payment_history(student_id)
+
+        self.assertEqual(len(history), 2)
+        self.assertEqual(history[0]["payment_date"], "2026-12-01")
+        self.assertEqual(history[1]["payment_date"], "2026-11-01")
+
+    def test_payment_history_only_returns_selected_student(self):
+        alice_id = self.add_student(
+            "Alice", "2026-01-01", 1000, "2026-01"
+        )
+
+        bob_id = self.add_student(
+            "Bob", "2026-01-01", 1000, "2026-01"
+        )
+
+        record_payment(alice_id, 500)
+        record_payment(bob_id, 700)
+
+        history = list_student_payment_history(alice_id)
+
+        self.assertEqual(len(history), 1)
+        self.assertEqual(history[0]["amount"], 500)
+
+    def test_payment_history_rejects_invalid_student_id(self):
+        with self.assertRaises(ValueError):
+            list_student_payment_history(99999)

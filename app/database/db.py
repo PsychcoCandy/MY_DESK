@@ -189,6 +189,256 @@ def initialize_database():
             )
 
 
+        if current_version < 4:
+
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS student_attendance (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+
+                    student_id INTEGER NOT NULL,
+
+                    attendance_date TEXT NOT NULL,
+
+                    status TEXT NOT NULL
+                        CHECK (
+                            status IN ('present', 'absent', 'leave')
+                        ),
+
+                    notes TEXT,
+
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+                    FOREIGN KEY (student_id)
+                        REFERENCES students(id) ON DELETE RESTRICT,
+
+                    UNIQUE (student_id, attendance_date)
+                )
+            """)
+
+            connection.execute("""
+                CREATE INDEX IF NOT EXISTS
+                idx_student_attendance_date
+                ON student_attendance(attendance_date)
+            """)
+
+            connection.execute(
+                "UPDATE schema_version SET version = 4"
+            )
+
+        if current_version < 5:
+
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS batches (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL UNIQUE,
+                    description TEXT,
+                    is_active INTEGER NOT NULL DEFAULT 1
+                        CHECK (is_active IN (0, 1)),
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS batch_working_days (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    batch_id INTEGER NOT NULL,
+                    weekday INTEGER NOT NULL
+                        CHECK (weekday BETWEEN 0 AND 6),
+
+                    FOREIGN KEY (batch_id)
+                        REFERENCES batches(id) ON DELETE CASCADE,
+
+                    UNIQUE (batch_id, weekday)
+                )
+            """)
+
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS student_batch_history (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    student_id INTEGER NOT NULL,
+                    batch_id INTEGER NOT NULL,
+                    start_date TEXT NOT NULL,
+                    end_date TEXT,
+
+                    FOREIGN KEY (student_id)
+                        REFERENCES students(id) ON DELETE RESTRICT,
+
+                    FOREIGN KEY (batch_id)
+                        REFERENCES batches(id) ON DELETE RESTRICT,
+
+                    CHECK (
+                        end_date IS NULL
+                        OR end_date > start_date
+                    )
+                )
+            """)
+
+            connection.execute("""
+                CREATE UNIQUE INDEX IF NOT EXISTS
+                idx_student_one_current_batch
+                ON student_batch_history(student_id)
+                WHERE end_date IS NULL
+            """)
+
+            connection.execute("""
+                CREATE INDEX IF NOT EXISTS
+                idx_student_batch_history_dates
+                ON student_batch_history(
+                    student_id,
+                    start_date,
+                    end_date
+                )
+            """)
+
+            connection.execute(
+                "UPDATE schema_version SET version = 5"
+            )
+
+        if current_version < 6:
+
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS batch_schedule_periods (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    batch_id INTEGER NOT NULL,
+                    start_date TEXT NOT NULL,
+                    end_date TEXT,
+
+                    FOREIGN KEY (batch_id)
+                        REFERENCES batches(id) ON DELETE RESTRICT,
+
+                    CHECK (
+                        end_date IS NULL
+                        OR end_date > start_date
+                    )
+                )
+            """)
+
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS batch_schedule_days (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    period_id INTEGER NOT NULL,
+                    weekday INTEGER NOT NULL
+                        CHECK (weekday BETWEEN 0 AND 6),
+
+                    FOREIGN KEY (period_id)
+                        REFERENCES batch_schedule_periods(id)
+                        ON DELETE CASCADE,
+
+                    UNIQUE (period_id, weekday)
+                )
+            """)
+
+            connection.execute("""
+                CREATE UNIQUE INDEX IF NOT EXISTS
+                idx_batch_one_current_schedule
+                ON batch_schedule_periods(batch_id)
+                WHERE end_date IS NULL
+            """)
+
+            # Preserve schedules of any batches already created.
+            connection.execute("""
+                INSERT INTO batch_schedule_periods (
+                    batch_id,
+                    start_date
+                )
+                SELECT
+                    b.id,
+                    DATE(b.created_at)
+                FROM batches b
+                WHERE EXISTS (
+                    SELECT 1
+                    FROM batch_working_days w
+                    WHERE w.batch_id = b.id
+                )
+            """)
+
+            connection.execute("""
+                INSERT INTO batch_schedule_days (
+                    period_id,
+                    weekday
+                )
+                SELECT
+                    p.id,
+                    w.weekday
+                FROM batch_schedule_periods p
+                JOIN batch_working_days w
+                    ON w.batch_id = p.batch_id
+            """)
+
+            connection.execute(
+                "UPDATE schema_version SET version = 6"
+            )
+
+
+        if current_version < 7:
+
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS class_cancellations (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+
+                    cancellation_type TEXT NOT NULL
+                        CHECK (
+                            cancellation_type IN (
+                                'holiday',
+                                'teacher_leave',
+                                'batch_cancelled'
+                            )
+                        ),
+
+                    start_date TEXT NOT NULL,
+                    end_date TEXT NOT NULL,
+
+                    batch_id INTEGER,
+
+                    reason TEXT,
+
+                    created_at TEXT NOT NULL
+                        DEFAULT CURRENT_TIMESTAMP,
+
+                    FOREIGN KEY (batch_id)
+                        REFERENCES batches(id)
+                        ON DELETE RESTRICT,
+
+                    CHECK (end_date >= start_date),
+
+                    CHECK (
+                        (
+                            cancellation_type IN (
+                                'holiday',
+                                'teacher_leave'
+                            )
+                            AND batch_id IS NULL
+                        )
+                        OR
+                        (
+                            cancellation_type = 'batch_cancelled'
+                            AND batch_id IS NOT NULL
+                        )
+                    )
+                )
+            """)
+
+            connection.execute("""
+                CREATE INDEX IF NOT EXISTS
+                idx_class_cancellations_dates
+                ON class_cancellations(start_date, end_date)
+            """)
+
+            connection.execute("""
+                CREATE INDEX IF NOT EXISTS
+                idx_class_cancellations_batch_dates
+                ON class_cancellations(
+                    batch_id,
+                    start_date,
+                    end_date
+                )
+            """)
+
+            connection.execute(
+                "UPDATE schema_version SET version = 7"
+            )
+
+
 def check_database():
     """Return the names of all database tables."""
 

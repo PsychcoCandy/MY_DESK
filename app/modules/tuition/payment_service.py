@@ -80,8 +80,6 @@ def generate_monthly_dues(fee_month=None):
     with get_connection() as connection:
         return _generate_monthly_dues(connection, fee_month)
 
-
-
 def record_payment(
     student_id,
     amount,
@@ -172,8 +170,6 @@ def record_payment(
         _reallocate_student_payments(connection, student_id)
 
         return payment_id
-
-
 
 def _build_fee_summary(student):
     """Build a complete fee summary from a student database row."""
@@ -691,3 +687,46 @@ def preview_monthly_fee_waiver(fee_month):
         "total_amount": total_amount,
         "dues_to_generate": dues_to_generate,
     }
+
+
+def list_student_payment_history(student_id):
+    """
+    Return a student's payment history, newest payment first.
+    """
+
+    if (
+        isinstance(student_id, bool)
+        or not isinstance(student_id, int)
+        or student_id <= 0
+    ):
+        raise ValueError("Invalid student ID.")
+
+    with get_connection() as connection:
+
+        student = connection.execute(
+            """
+            SELECT id
+            FROM students
+            WHERE id = ?
+            """,
+            (student_id,)
+        ).fetchone()
+
+        if student is None:
+            raise ValueError("Student not found.")
+
+        rows = connection.execute(
+            """
+            SELECT
+                id,
+                amount,
+                payment_date,
+                notes
+            FROM tuition_payments
+            WHERE student_id = ?
+            ORDER BY payment_date DESC, id DESC
+            """,
+            (student_id,)
+        ).fetchall()
+
+        return [dict(row) for row in rows]
