@@ -1,5 +1,6 @@
 from app.modules.tuition.student_directory import StudentDirectory
 from app.modules.tuition.attendance_screen import AttendanceScreen
+from app.modules.tuition.attendance_reports_screen import AttendanceReportsScreen
 import sys
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QFrame,
@@ -428,6 +429,48 @@ class MyDesk(QMainWindow):
         attendance_layout.addWidget(attendance_subtitle)
         attendance_layout.addWidget(attendance_button)
 
+        # Attendance reports
+        reports_card = QFrame()
+        reports_card.setObjectName("moduleCard")
+
+        reports_layout = QVBoxLayout(reports_card)
+        reports_layout.setContentsMargins(25, 25, 25, 25)
+        reports_layout.setSpacing(12)
+
+        reports_title = QLabel("Attendance Reports & Dashboard")
+        reports_title.setObjectName("cardTitle")
+
+        reports_subtitle = QLabel(
+            "View individual student reports, batch performance, "
+            "and overall attendance statistics."
+        )
+        reports_subtitle.setObjectName("cardDescription")
+
+        reports_button = QPushButton("Open Attendance Reports")
+        reports_button.setObjectName("openButton")
+        reports_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        reports_button.setStyleSheet("""
+            QPushButton {
+                background-color: #16865B;
+                color: white;
+                border: none;
+                border-radius: 7px;
+                padding: 11px 18px;
+                font-weight: bold;
+            }
+
+            QPushButton:hover {
+                background-color: #1A9D6B;
+            }
+        """)
+
+        reports_button.clicked.connect(
+            self.open_attendance_reports
+        )
+
+        reports_layout.addWidget(reports_title)
+        reports_layout.addWidget(reports_subtitle)
+        reports_layout.addWidget(reports_button)
 
         # Bulk fee waiver
         self.bulk_fee_waiver = BulkFeeWaiver()
@@ -621,6 +664,7 @@ class MyDesk(QMainWindow):
         layout.addWidget(calendar_card)
 
         layout.addWidget(attendance_card)
+        layout.addWidget(reports_card)
         layout.addWidget(waiver_card)
         layout.addStretch()
 
@@ -640,6 +684,10 @@ class MyDesk(QMainWindow):
         """Open the attendance manager."""
 
         dialog = AttendanceScreen(self)
+        dialog.exec()
+
+    def open_attendance_reports(self):
+        dialog = AttendanceReportsScreen(self)
         dialog.exec()
 
     def open_batch_management(self):
