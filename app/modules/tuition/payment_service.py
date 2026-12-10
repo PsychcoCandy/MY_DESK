@@ -314,6 +314,12 @@ def list_student_fee_summaries():
 
     return [_build_fee_summary(student) for student in students]
 
+def get_payment_dashboard_data(fee_month=None):
+    """Generate current monthly dues and return all student fee summaries."""
+
+    generate_monthly_dues(fee_month)
+
+    return list_student_fee_summaries()
 
 def _reallocate_student_payments(connection, student_id):
     """

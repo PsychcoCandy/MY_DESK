@@ -15,6 +15,7 @@ from app.modules.tuition.batch_management import BatchManagement
 from app.modules.tuition.student_batch_assignment import StudentBatchAssignment
 from app.modules.tuition.batch_schedule_management import BatchScheduleManagement
 from app.modules.tuition.calendar_management import CalendarManagement
+from app.modules.tuition.payment_dashboard import PaymentDashboard
 
 class MyDesk(QMainWindow):
     def __init__(self):
@@ -663,6 +664,66 @@ class MyDesk(QMainWindow):
 
         layout.addWidget(calendar_card)
 
+        # Payment Dashboard
+        payment_dashboard_card = QFrame()
+        payment_dashboard_card.setObjectName("moduleCard")
+
+        payment_dashboard_layout = QVBoxLayout(
+            payment_dashboard_card
+        )
+        payment_dashboard_layout.setContentsMargins(
+            25, 25, 25, 25
+        )
+        payment_dashboard_layout.setSpacing(12)
+
+        payment_dashboard_title = QLabel("Payment Dashboard")
+        payment_dashboard_title.setObjectName("cardTitle")
+
+        payment_dashboard_subtitle = QLabel(
+            "View student fee collections, outstanding balances, "
+            "and advance payments in one place."
+        )
+        payment_dashboard_subtitle.setObjectName("cardDescription")
+
+        payment_dashboard_button = QPushButton(
+            "Open Payment Dashboard"
+        )
+        payment_dashboard_button.setObjectName("openButton")
+        payment_dashboard_button.setCursor(
+            Qt.CursorShape.PointingHandCursor
+        )
+
+        payment_dashboard_button.setStyleSheet("""
+            QPushButton {
+                background-color: #356CCB;
+                color: white;
+                border: none;
+                border-radius: 7px;
+                padding: 11px 18px;
+                font-weight: bold;
+            }
+
+            QPushButton:hover {
+                background-color: #477FDF;
+            }
+        """)
+
+        payment_dashboard_button.clicked.connect(
+            self.open_payment_dashboard
+        )
+
+        payment_dashboard_layout.addWidget(
+            payment_dashboard_title
+        )
+        payment_dashboard_layout.addWidget(
+            payment_dashboard_subtitle
+        )
+        payment_dashboard_layout.addWidget(
+            payment_dashboard_button
+        )
+
+        layout.addWidget(payment_dashboard_card)
+
         layout.addWidget(attendance_card)
         layout.addWidget(reports_card)
         layout.addWidget(waiver_card)
@@ -688,6 +749,10 @@ class MyDesk(QMainWindow):
 
     def open_attendance_reports(self):
         dialog = AttendanceReportsScreen(self)
+        dialog.exec()
+
+    def open_payment_dashboard(self):
+        dialog = PaymentDashboard(self)
         dialog.exec()
 
     def open_batch_management(self):

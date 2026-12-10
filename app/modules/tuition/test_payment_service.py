@@ -10,6 +10,8 @@ from unittest.mock import patch
 from app.modules.tuition import payment_service
 from app.modules.tuition.payment_service import (
     generate_monthly_dues,
+    get_payment_dashboard_data,
+    record_payment,
     record_payment,
     get_student_fee_summary,
     list_student_fee_summaries,
@@ -1086,3 +1088,16 @@ class MonthlyDuesTests(unittest.TestCase):
     def test_payment_history_rejects_invalid_student_id(self):
         with self.assertRaises(ValueError):
             list_student_payment_history(99999)
+
+    def test_payment_dashboard_generates_current_month_dues(self):
+        self.add_student(
+            "Rahul", "2026-11-01", 800, "2026-11"
+        )
+
+        summaries = get_payment_dashboard_data("2026-12")
+
+        self.assertEqual(len(summaries), 1)
+        self.assertEqual(summaries[0]["name"], "Rahul")
+        self.assertEqual(summaries[0]["total_dues"], 800)
+        self.assertEqual(summaries[0]["outstanding"], 800)
+        self.assertEqual(summaries[0]["status"], "Unpaid")

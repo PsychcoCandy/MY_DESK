@@ -198,6 +198,34 @@ class StudentProfile(QDialog):
 
         self.payment_table.setAlternatingRowColors(True)
 
+        self.payment_table.setStyleSheet("""
+            QTableWidget {
+                background-color: #1E293B;
+                alternate-background-color: #263449;
+                color: #F1F5F9;
+                gridline-color: #334155;
+                border: none;
+                border-radius: 8px;
+            }
+
+            QHeaderView::section {
+                background-color: #334155;
+                color: #F1F5F9;
+                padding: 9px;
+                border: none;
+                font-weight: bold;
+            }
+
+            QTableWidget::item {
+                padding: 7px;
+            }
+
+            QTableWidget::item:selected {
+                background-color: #356CCB;
+                color: white;
+            }
+        """)
+
         self.payment_table.horizontalHeader().setSectionResizeMode(
             0, QHeaderView.ResizeMode.ResizeToContents
         )

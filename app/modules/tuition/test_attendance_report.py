@@ -62,7 +62,7 @@ class AttendanceReportTests(unittest.TestCase):
 
                 CREATE TABLE batch_schedule_days (
                     id INTEGER PRIMARY KEY,
-                    schedule_period_id INTEGER NOT NULL,
+                    period_id INTEGER NOT NULL,
                     weekday INTEGER NOT NULL
                 );
 
@@ -133,7 +133,7 @@ class AttendanceReportTests(unittest.TestCase):
                 connection.execute(
                     """
                     INSERT INTO batch_schedule_days
-                        (schedule_period_id, weekday)
+                        (period_id, weekday)
                     VALUES (1, ?)
                     """,
                     (weekday,),
@@ -381,3 +381,4 @@ class AttendanceReportTests(unittest.TestCase):
         self.assertEqual(report["absent_days"], 1)
         self.assertEqual(report["counted_days"], 2)
         self.assertEqual(report["attendance_percentage"], 50)
+

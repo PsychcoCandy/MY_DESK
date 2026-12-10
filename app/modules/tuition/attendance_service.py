@@ -104,7 +104,7 @@ def _get_schedule_working_days(connection, schedule_period_id):
         """
         SELECT weekday
         FROM batch_schedule_days
-        WHERE schedule_period_id = ?
+        WHERE period_id = ?
         ORDER BY weekday
         """,
         (schedule_period_id,),

@@ -115,6 +115,10 @@ class AttendanceReportsScreen(QDialog):
             self.load_batch_report
         )
 
+        self.ranking_batch_combo.currentIndexChanged.connect(
+            self.load_student_rankings
+        )
+
         # Dark theme
         self.setStyleSheet("""
             QDialog {
@@ -134,6 +138,45 @@ class AttendanceReportsScreen(QDialog):
                 border: 1px solid #475569;
                 border-radius: 5px;
             }
+
+            QCalendarWidget QWidget {
+                background-color: #1E293B;
+                color: #F1F5F9;
+            }
+
+            QCalendarWidget QToolButton {
+                background-color: #334155;
+                color: white;
+                border: none;
+                padding: 6px;
+            }
+
+            QCalendarWidget QToolButton:hover {
+                background-color: #475569;
+            }
+
+            QCalendarWidget QMenu {
+                background-color: #1E293B;
+                color: #F1F5F9;
+            }
+
+            QCalendarWidget QSpinBox {
+                background-color: #1E293B;
+                color: white;
+                selection-background-color: #2563EB;
+            }
+
+            QCalendarWidget QAbstractItemView {
+                background-color: #1E293B;
+                color: #F1F5F9;
+                selection-background-color: #2563EB;
+                selection-color: white;
+                alternate-background-color: #263449;
+            }
+
+            QCalendarWidget QAbstractItemView:disabled {
+                color: #64748B;
+            }            
 
             QPushButton {
                 background-color: #2563EB;
@@ -302,6 +345,7 @@ class AttendanceReportsScreen(QDialog):
 
         layout.addWidget(self.batch_table)
 
+    
     def setup_dashboard_tab(self):
 
         layout = QVBoxLayout(self.dashboard_tab)
@@ -321,22 +365,22 @@ class AttendanceReportsScreen(QDialog):
 
         layout.addWidget(self.dashboard_summary)
 
-        # Rankings
-        rankings_heading = QLabel("Attendance Rankings")
-        rankings_heading.setStyleSheet("""
+        # Batch performance
+        batch_heading = QLabel("Batch Performance")
+        batch_heading.setStyleSheet("""
             font-size: 18px;
             font-weight: bold;
             padding: 10px 0;
         """)
 
-        layout.addWidget(rankings_heading)
+        layout.addWidget(batch_heading)
 
         self.rankings_table = QTableWidget()
         self.rankings_table.setColumnCount(5)
 
         self.rankings_table.setHorizontalHeaderLabels([
             "Batch",
-            "Student",
+            "Students",
             "Attendance %",
             "Absences",
             "Leaves",
@@ -354,7 +398,87 @@ class AttendanceReportsScreen(QDialog):
             QTableWidget.SelectRows
         )
 
-        layout.addWidget(self.rankings_table)  
+        layout.addWidget(self.rankings_table)
+
+        # Individual student rankings
+        student_heading = QLabel("Student Attendance Rankings")
+        student_heading.setStyleSheet("""
+            font-size: 18px;
+            font-weight: bold;
+            padding: 10px 0;
+        """)
+
+        layout.addWidget(student_heading)
+
+        # Batch selector
+        ranking_filter_layout = QHBoxLayout()
+
+        ranking_label = QLabel("Select Batch:")
+
+        self.ranking_batch_combo = QComboBox()
+        self.ranking_batch_combo.setMinimumWidth(250)
+
+        ranking_filter_layout.addWidget(ranking_label)
+        ranking_filter_layout.addWidget(self.ranking_batch_combo)
+        ranking_filter_layout.addStretch()
+
+        layout.addLayout(ranking_filter_layout)
+
+        # Ranking tabs
+        self.ranking_tabs = QTabWidget()
+
+        self.best_attendance_table = QTableWidget()
+        self.most_absences_table = QTableWidget()
+        self.most_leaves_table = QTableWidget()
+
+        ranking_tables = [
+            self.best_attendance_table,
+            self.most_absences_table,
+            self.most_leaves_table,
+        ]
+
+        for table in ranking_tables:
+
+            table.setColumnCount(5)
+
+            table.setHorizontalHeaderLabels([
+                "Rank",
+                "Student",
+                "Attendance %",
+                "Absences",
+                "Leaves",
+            ])
+
+            table.horizontalHeader().setSectionResizeMode(
+                QHeaderView.Stretch
+            )
+
+            table.setEditTriggers(
+                QTableWidget.NoEditTriggers
+            )
+
+            table.setSelectionBehavior(
+                QTableWidget.SelectRows
+            )
+
+        self.ranking_tabs.addTab(
+            self.best_attendance_table,
+            "Best Attendance",
+        )
+
+        self.ranking_tabs.addTab(
+            self.most_absences_table,
+            "Most Absences",
+        )
+
+        self.ranking_tabs.addTab(
+            self.most_leaves_table,
+            "Most Leaves",
+        )
+
+        layout.addWidget(self.ranking_tabs)
+  
+
 
     def load_data(self):
 
@@ -374,13 +498,23 @@ class AttendanceReportsScreen(QDialog):
                     student["id"],
                 )
 
-            # Load active batches
+            # Load active batches FIRST
             self.batches = list_batches(active_only=True)
 
+            # Populate batch report selector
             self.batch_combo.clear()
 
             for batch in self.batches:
                 self.batch_combo.addItem(
+                    batch["name"],
+                    batch["id"],
+                )
+
+            # Populate ranking batch selector
+            self.ranking_batch_combo.clear()
+
+            for batch in self.batches:
+                self.ranking_batch_combo.addItem(
                     batch["name"],
                     batch["id"],
                 )
@@ -390,9 +524,10 @@ class AttendanceReportsScreen(QDialog):
                 self,
                 "Loading Error",
                 f"Could not load report data:\n{error}",
-            )              
+            )
 
         self.refresh_reports()
+
 
     def load_student_report(self):
 
@@ -603,8 +738,68 @@ class AttendanceReportsScreen(QDialog):
                 f"Could not load dashboard:\n{error}",
             )
 
+
+    def load_student_rankings(self):
+
+        batch_id = self.ranking_batch_combo.currentData()
+
+        if batch_id is None:
+            self.best_attendance_table.setRowCount(0)
+            self.most_absences_table.setRowCount(0)
+            self.most_leaves_table.setRowCount(0)
+            return
+
+        start_date = self.start_date.date().toString("yyyy-MM-dd")
+        end_date = self.end_date.date().toString("yyyy-MM-dd")
+
+        if start_date > end_date:
+            return
+
+        try:
+            report = get_batch_attendance_rankings(
+                batch_id,
+                start_date,
+                end_date,
+            )
+
+            ranking_data = [
+                (self.best_attendance_table, report["best_attendance"]),
+                (self.most_absences_table, report["most_absences"]),
+                (self.most_leaves_table, report["most_leaves"]),
+            ]
+
+            for table, students in ranking_data:
+
+                table.setRowCount(len(students))
+
+                for row, student in enumerate(students):
+
+                    values = [
+                        str(row + 1),
+                        student["student_name"],
+                        f'{student["attendance_percentage"]}%',
+                        str(student["absent_days"]),
+                        str(student["leave_days"]),
+                    ]
+
+                    for column, value in enumerate(values):
+
+                        item = QTableWidgetItem(value)
+                        item.setTextAlignment(Qt.AlignCenter)
+
+                        table.setItem(row, column, item)
+
+        except Exception as error:
+            QMessageBox.critical(
+                self,
+                "Ranking Error",
+                f"Could not load student rankings:\n{error}",
+            )
+
+
     def refresh_reports(self):
 
         self.load_student_report()
         self.load_batch_report()
         self.load_dashboard()
+        self.load_student_rankings()

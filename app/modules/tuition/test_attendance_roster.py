@@ -58,7 +58,7 @@ class AttendanceRosterTests(unittest.TestCase):
 
                 CREATE TABLE batch_schedule_days (
                     id INTEGER PRIMARY KEY,
-                    schedule_period_id INTEGER NOT NULL,
+                    period_id INTEGER NOT NULL,
                     weekday INTEGER NOT NULL
                 );
 
@@ -152,7 +152,7 @@ class AttendanceRosterTests(unittest.TestCase):
                 connection.execute(
                     """
                     INSERT INTO batch_schedule_days (
-                        schedule_period_id, weekday
+                        period_id, weekday
                     )
                     VALUES (?, ?)
                     """,
@@ -358,3 +358,4 @@ class AttendanceRosterTests(unittest.TestCase):
                         1,
                         attendance_date,
                     )
+

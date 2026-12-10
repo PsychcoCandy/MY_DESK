@@ -407,12 +407,12 @@ class AttendanceServiceTests(unittest.TestCase):
             connection.executescript("""
                 CREATE TABLE batch_schedule_days (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    schedule_period_id INTEGER NOT NULL,
+                    period_id INTEGER NOT NULL,
                     weekday INTEGER NOT NULL
                 );
 
                 INSERT INTO batch_schedule_days (
-                    schedule_period_id, weekday
+                    period_id, weekday
                 )
                 VALUES
                     (1, 0),
@@ -610,7 +610,7 @@ class AttendanceServiceTests(unittest.TestCase):
 
                 CREATE TABLE batch_schedule_days (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    schedule_period_id INTEGER NOT NULL,
+                    period_id INTEGER NOT NULL,
                     weekday INTEGER NOT NULL
                 );
 
@@ -637,7 +637,7 @@ class AttendanceServiceTests(unittest.TestCase):
                     (2, '2026-12-05', NULL);
 
                 INSERT INTO batch_schedule_days (
-                    schedule_period_id, weekday
+                    period_id, weekday
                 )
                 VALUES
                     (1, 0),
@@ -691,7 +691,7 @@ class AttendanceServiceTests(unittest.TestCase):
 
                 CREATE TABLE batch_schedule_days (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    schedule_period_id INTEGER NOT NULL,
+                    period_id INTEGER NOT NULL,
                     weekday INTEGER NOT NULL
                 );
 
@@ -714,7 +714,7 @@ class AttendanceServiceTests(unittest.TestCase):
                 VALUES (1, '2026-12-01', NULL);
 
                 INSERT INTO batch_schedule_days (
-                    schedule_period_id, weekday
+                    period_id, weekday
                 )
                 VALUES (1, 0), (1, 2), (1, 4);
 
@@ -791,7 +791,7 @@ class AttendanceServiceTests(unittest.TestCase):
 
                 CREATE TABLE batch_schedule_days (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    schedule_period_id INTEGER NOT NULL,
+                    period_id INTEGER NOT NULL,
                     weekday INTEGER NOT NULL
                 );
 
@@ -814,7 +814,7 @@ class AttendanceServiceTests(unittest.TestCase):
                 VALUES (1, '2026-12-01', NULL);
 
                 INSERT INTO batch_schedule_days (
-                    schedule_period_id, weekday
+                    period_id, weekday
                 )
                 VALUES (1, 0), (1, 2), (1, 4);
             """)
@@ -991,3 +991,4 @@ class AttendanceServiceTests(unittest.TestCase):
         self.assertEqual(report["cancelled_days"], 0)
         self.assertEqual(report["attendance_percentage"], 0)
         self.assertEqual(report["daily_details"], [])
+

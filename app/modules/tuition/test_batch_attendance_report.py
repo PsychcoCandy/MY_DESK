@@ -61,7 +61,7 @@ class BatchAttendanceReportTests(unittest.TestCase):
 
                 CREATE TABLE batch_schedule_days (
                     id INTEGER PRIMARY KEY,
-                    schedule_period_id INTEGER NOT NULL,
+                    period_id INTEGER NOT NULL,
                     weekday INTEGER NOT NULL
                 );
 
@@ -139,7 +139,7 @@ class BatchAttendanceReportTests(unittest.TestCase):
                 connection.execute(
                     """
                     INSERT INTO batch_schedule_days
-                        (schedule_period_id, weekday)
+                        (period_id, weekday)
                     VALUES (1, ?)
                     """,
                     (weekday,),
@@ -264,7 +264,7 @@ class BatchAttendanceReportTests(unittest.TestCase):
             connection.execute(
                 """
                 INSERT INTO batch_schedule_days
-                    (schedule_period_id, weekday)
+                    (period_id, weekday)
                 VALUES (1, 0)
                 """
             )
@@ -391,7 +391,7 @@ class BatchAttendanceReportTests(unittest.TestCase):
             connection.execute(
                 """
                 INSERT INTO batch_schedule_days (
-                    schedule_period_id, weekday
+                    period_id, weekday
                 )
                 VALUES (2, 0)
                 """
@@ -590,7 +590,7 @@ class BatchAttendanceReportTests(unittest.TestCase):
             connection.execute(
                 """
                 INSERT INTO batch_schedule_days (
-                    schedule_period_id, weekday
+                    period_id, weekday
                 )
                 VALUES (2, 0)
                 """
@@ -614,3 +614,4 @@ class BatchAttendanceReportTests(unittest.TestCase):
         self.assertEqual(dashboard["counted_days"], 3)
         self.assertEqual(dashboard["attendance_percentage"], 66.67)
         self.assertEqual(len(dashboard["batches"]), 2)
+
