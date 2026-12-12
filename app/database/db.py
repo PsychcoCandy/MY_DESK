@@ -2,13 +2,17 @@
 from contextlib import contextmanager
 import sqlite3
 from pathlib import Path
+import sys
+import os
 
 
-# Project root: MY_DESK/
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
-# Database location: MY_DESK/data/my_desk.db
-DATA_DIR = PROJECT_ROOT / "data"
+if getattr(sys, "frozen", False):
+    DATA_DIR = Path(os.environ["LOCALAPPDATA"]) / "MY_DESK"
+else:
+    DATA_DIR = PROJECT_ROOT / "data"
+
 DATABASE_PATH = DATA_DIR / "my_desk.db"
 
 
