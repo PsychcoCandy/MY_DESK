@@ -1,0 +1,7 @@
+# MY_DESK dependencies
+
+# Desktop application
+PySide6==6.12.0
+
+# Testing
+pytest==9.2.0
