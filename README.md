@@ -57,6 +57,16 @@ The goal of this project is to provide a simple, practical alternative to managi
 - Python 3.14.6 (development version used for this project)
 - pip
 
+### Python Dependencies
+
+Project dependencies are listed in [`requirements.txt`](requirements.txt).
+
+Install all required packages using:
+
+```bash
+python -m pip install -r requirements.txt
+```
+
 ## Installation
 
 1. Clone the repository:
