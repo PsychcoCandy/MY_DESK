@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
     QStackedWidget, QScrollArea
 )
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QIcon
 from app.modules.tuition.student_form import StudentForm
 from app.modules.tuition.bulk_fee_waiver import BulkFeeWaiver
 from app.database.db import initialize_database
@@ -16,10 +17,20 @@ from app.modules.tuition.student_batch_assignment import StudentBatchAssignment
 from app.modules.tuition.batch_schedule_management import BatchScheduleManagement
 from app.modules.tuition.calendar_management import CalendarManagement
 from app.modules.tuition.payment_dashboard import PaymentDashboard
+from app.modules.tuition.backup_screen import BackupScreen
+from pathlib import Path
 
 class MyDesk(QMainWindow):
     def __init__(self):
         super().__init__()
+
+        if getattr(sys, "frozen", False):
+            base_path = Path(sys._MEIPASS)
+        else:
+            base_path = Path(__file__).resolve().parents[1]
+
+        icon_path = base_path / "my_desk_icon.ico"
+        self.setWindowIcon(QIcon(str(icon_path)))
 
         self.setWindowTitle("MY DESK | Personal Management System")
         self.setMinimumSize(1050, 680)
@@ -724,6 +735,52 @@ class MyDesk(QMainWindow):
 
         layout.addWidget(payment_dashboard_card)
 
+        # Backup & Restore
+        backup_card = QFrame()
+        backup_card.setObjectName("moduleCard")
+
+        backup_layout = QVBoxLayout(backup_card)
+        backup_layout.setContentsMargins(25, 25, 25, 25)
+        backup_layout.setSpacing(12)
+
+        backup_title = QLabel("Backup & Restore")
+        backup_title.setObjectName("cardTitle")
+
+        backup_subtitle = QLabel(
+            "Protect your student records and fee data "
+            "with secure backups and easy restoration."
+        )
+        backup_subtitle.setObjectName("cardDescription")
+
+        backup_button = QPushButton("Open Backup & Restore")
+        backup_button.setObjectName("openButton")
+        backup_button.setCursor(Qt.CursorShape.PointingHandCursor)
+
+        backup_button.setStyleSheet("""
+            QPushButton {
+                background-color: #356CCB;
+                color: #FFFFFF;
+                border: none;
+                border-radius: 7px;
+                padding: 11px 18px;
+                font-weight: bold;
+            }
+
+            QPushButton:hover {
+                background-color: #477FDF;
+            }
+        """)
+
+        backup_button.clicked.connect(self.open_backup_screen)
+
+        backup_button.clicked.connect(self.open_backup_screen)
+
+        backup_layout.addWidget(backup_title)
+        backup_layout.addWidget(backup_subtitle)
+        backup_layout.addWidget(backup_button)
+
+        layout.addWidget(backup_card)
+
         layout.addWidget(attendance_card)
         layout.addWidget(reports_card)
         layout.addWidget(waiver_card)
@@ -753,6 +810,10 @@ class MyDesk(QMainWindow):
 
     def open_payment_dashboard(self):
         dialog = PaymentDashboard(self)
+        dialog.exec()
+
+    def open_backup_screen(self):
+        dialog = BackupScreen(self)
         dialog.exec()
 
     def open_batch_management(self):

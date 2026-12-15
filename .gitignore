@@ -4,3 +4,5 @@ __pycache__/
 data/*
 backups/*
 .pytest_cache/
+build/
+dist/
