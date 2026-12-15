@@ -6,3 +6,4 @@ backups/*
 .pytest_cache/
 build/
 dist/
+Output/
