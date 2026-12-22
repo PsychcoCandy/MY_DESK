@@ -443,6 +443,186 @@ def initialize_database():
             )
 
 
+        if current_version < 8:
+
+            # Finance Manager accounts.
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS finance_accounts (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+
+                    account_name TEXT NOT NULL,
+
+                    account_type TEXT NOT NULL
+                        CHECK (
+                            account_type IN ('cash', 'bank')
+                        ),
+
+                    opening_balance INTEGER NOT NULL DEFAULT 0
+                        CHECK (opening_balance >= 0),
+
+                    is_active INTEGER NOT NULL DEFAULT 1
+                        CHECK (is_active IN (0, 1)),
+
+                    created_at TEXT NOT NULL
+                        DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+
+            # Transfers between financial accounts.
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS finance_account_transfers (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+
+                    from_account_id INTEGER NOT NULL,
+                    to_account_id INTEGER NOT NULL,
+
+                    amount INTEGER NOT NULL
+                        CHECK (amount > 0),
+
+                    transfer_date TEXT NOT NULL,
+
+                    description TEXT,
+
+                    is_deleted INTEGER NOT NULL DEFAULT 0
+                        CHECK (is_deleted IN (0, 1)),
+
+                    created_at TEXT NOT NULL
+                        DEFAULT CURRENT_TIMESTAMP,
+
+                    FOREIGN KEY (from_account_id)
+                        REFERENCES finance_accounts(id)
+                        ON DELETE RESTRICT,
+
+                    FOREIGN KEY (to_account_id)
+                        REFERENCES finance_accounts(id)
+                        ON DELETE RESTRICT,
+
+                    CHECK (from_account_id != to_account_id)
+                )
+            """)
+
+
+            # Link income and expense transactions to accounts.
+            existing_columns = {
+                row["name"]
+                for row in connection.execute(
+                    "PRAGMA table_info(finance_transactions)"
+                ).fetchall()
+            }
+
+            if "account_id" not in existing_columns:
+                connection.execute("""
+                    ALTER TABLE finance_transactions
+                    ADD COLUMN account_id INTEGER
+                    REFERENCES finance_accounts(id)
+                    ON DELETE RESTRICT
+                """)
+
+            if "is_deleted" not in existing_columns:
+                connection.execute("""
+                    ALTER TABLE finance_transactions
+                    ADD COLUMN is_deleted INTEGER NOT NULL DEFAULT 0
+                    CHECK (is_deleted IN (0, 1))
+                """)
+
+            # Individual investment holdings.
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS finance_investments (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+
+                    investment_type TEXT NOT NULL
+                        CHECK (
+                            investment_type IN (
+                                'stocks',
+                                'mutual_funds',
+                                'fixed_deposit',
+                                'other'
+                            )
+                        ),
+
+                    investment_name TEXT NOT NULL,
+
+                    description TEXT,
+
+                    created_at TEXT NOT NULL
+                        DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+
+            # Purchase and sale history for investments.
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS finance_investment_transactions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+
+                    investment_id INTEGER NOT NULL,
+                    account_id INTEGER NOT NULL,
+
+                    transaction_type TEXT NOT NULL
+                        CHECK (
+                            transaction_type IN ('purchase', 'sale')
+                        ),
+
+                    quantity REAL NOT NULL
+                        CHECK (quantity > 0),
+
+                    amount INTEGER NOT NULL
+                        CHECK (amount > 0),
+
+                    realized_profit_loss INTEGER NOT NULL DEFAULT 0,
+
+                    transaction_date TEXT NOT NULL,
+
+                    description TEXT,
+
+                    is_deleted INTEGER NOT NULL DEFAULT 0
+                        CHECK (is_deleted IN (0, 1)),
+
+                    created_at TEXT NOT NULL
+                        DEFAULT CURRENT_TIMESTAMP,
+
+                    FOREIGN KEY (investment_id)
+                        REFERENCES finance_investments(id)
+                        ON DELETE RESTRICT,
+
+                    FOREIGN KEY (account_id)
+                        REFERENCES finance_accounts(id)
+                        ON DELETE RESTRICT,
+
+                    CHECK (
+                        transaction_type = 'sale'
+                        OR realized_profit_loss = 0
+                    )
+                )
+            """)
+
+            # Manual investment valuation history.
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS finance_investment_valuations (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+
+                    investment_id INTEGER NOT NULL,
+
+                    current_value INTEGER NOT NULL
+                        CHECK (current_value >= 0),
+
+                    valuation_date TEXT NOT NULL,
+
+                    notes TEXT,
+
+                    created_at TEXT NOT NULL
+                        DEFAULT CURRENT_TIMESTAMP,
+
+                    FOREIGN KEY (investment_id)
+                        REFERENCES finance_investments(id)
+                        ON DELETE RESTRICT
+                )
+            """)
+
+            connection.execute(
+                "UPDATE schema_version SET version = 8"
+            )
+
+
 def check_database():
     """Return the names of all database tables."""
 
