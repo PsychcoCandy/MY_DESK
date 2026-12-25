@@ -19,6 +19,9 @@ from app.modules.tuition.calendar_management import CalendarManagement
 from app.modules.tuition.payment_dashboard import PaymentDashboard
 from app.modules.tuition.backup_screen import BackupScreen
 from pathlib import Path
+from app.modules.finance.finance_dashboard import FinanceDashboard
+
+
 
 class MyDesk(QMainWindow):
     def __init__(self):
@@ -176,13 +179,24 @@ class MyDesk(QMainWindow):
         self.pages.addWidget(self.create_tuition_page())
 
         # Page 2: Finance Manager
-        self.pages.addWidget(
-            self.create_module_page(
-                "Finance Manager",
-                "Track your personal income, expenses and savings.",
-                "Your personal finance workspace will be built here."
-            )
-        )
+        self.finance_dashboard = FinanceDashboard()
+
+        finance_scroll = QScrollArea()
+        finance_scroll.setWidgetResizable(True)
+        finance_scroll.setStyleSheet("""
+            QScrollArea {
+                background-color: #0F172A;
+                border: none;
+            }
+        """)
+
+        finance_scroll.viewport().setStyleSheet("""
+            background-color: #0F172A;
+        """)
+
+        finance_scroll.setWidget(self.finance_dashboard)
+
+        self.pages.addWidget(finance_scroll)
 
         main_layout.addWidget(sidebar)
         main_layout.addWidget(self.pages, 1)

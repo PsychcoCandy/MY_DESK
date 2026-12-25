@@ -3,6 +3,11 @@ from datetime import date
 
 from app.database import db
 
+from app.modules.finance.transaction_service import (
+    INCOME_CATEGORIES,
+    EXPENSE_CATEGORIES,
+)
+
 
 def get_monthly_summary(year, month):
     if (
@@ -140,3 +145,62 @@ def get_yearly_summary(year):
         "average_expense": expense / 12,
         "average_savings": savings / 12,
     }
+
+def get_yearly_category_breakdown(year):
+    if (
+        not isinstance(year, int)
+        or isinstance(year, bool)
+        or year < 1
+        or year > 9999
+    ):
+        raise ValueError("Year must be a valid integer.")
+
+    start_date = date(year, 1, 1).isoformat()
+
+    if year == 9999:
+        end_date = "10000-01-01"
+    else:
+        end_date = date(year + 1, 1, 1).isoformat()
+
+    result = {
+        "income": {
+            category: {month: 0 for month in range(1, 13)}
+            for category in INCOME_CATEGORIES
+        },
+        "expense": {
+            category: {month: 0 for month in range(1, 13)}
+            for category in EXPENSE_CATEGORIES
+        },
+    }
+
+    with db.get_connection() as connection:
+        rows = connection.execute(
+            """
+            SELECT
+                transaction_type,
+                category,
+                CAST(strftime('%m', transaction_date) AS INTEGER) AS month,
+                SUM(amount) AS total_amount
+            FROM finance_transactions
+            WHERE is_deleted = 0
+              AND transaction_date >= ?
+              AND transaction_date < ?
+            GROUP BY
+                transaction_type,
+                category,
+                strftime('%m', transaction_date)
+            """,
+            (start_date, end_date),
+        ).fetchall()
+
+    for row in rows:
+        transaction_type = row["transaction_type"]
+        category = row["category"]
+        month = row["month"]
+
+        if category in result.get(transaction_type, {}):
+            result[transaction_type][category][month] = (
+                row["total_amount"]
+            )
+
+    return result

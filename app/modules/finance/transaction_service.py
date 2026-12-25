@@ -13,10 +13,7 @@ EXPENSE_CATEGORIES = [
     "Food",
     "Travel",
     "Shopping / Purchases",
-    "Bills",
-    "Education",
-    "Medical",
-    "Entertainment",
+    "Expenses",
     "Other",
 ]
 
