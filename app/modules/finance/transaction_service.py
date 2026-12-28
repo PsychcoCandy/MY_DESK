@@ -126,6 +126,19 @@ def get_transactions(include_deleted=False):
 
         return [dict(transaction) for transaction in transactions]
 
+def get_deleted_transactions():
+    with db.get_connection() as connection:
+        transactions = connection.execute(
+            """
+            SELECT *
+            FROM finance_transactions
+            WHERE is_deleted = 1
+            ORDER BY transaction_date DESC, id DESC
+            """
+        ).fetchall()
+
+        return [dict(transaction) for transaction in transactions]
+
 def update_transaction(
     transaction_id,
     transaction_type,
@@ -233,6 +246,19 @@ def restore_transaction(transaction_id):
             """
             UPDATE finance_transactions
             SET is_deleted = 0
+            WHERE id = ?
+            AND is_deleted = 1
+            """,
+            (transaction_id,),
+        )
+
+        return cursor.rowcount > 0
+
+def permanently_delete_transaction(transaction_id):
+    with db.get_connection() as connection:
+        cursor = connection.execute(
+            """
+            DELETE FROM finance_transactions
             WHERE id = ?
             AND is_deleted = 1
             """,

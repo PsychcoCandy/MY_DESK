@@ -21,6 +21,7 @@ from app.modules.finance import reporting_service
 from app.modules.finance import transaction_service
 from app.modules.finance.transaction_dialog import TransactionDialog
 from app.modules.finance.account_management_dialog import AccountManagementDialog
+from app.modules.finance.recycle_bin_dialog import RecycleBinDialog
 
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
@@ -985,7 +986,39 @@ class FinanceDashboard(QWidget):
             self.delete_selected_transaction
         )
 
-        main_layout.addWidget(self.delete_transaction_button)
+        action_buttons_layout = QHBoxLayout()
+
+        action_buttons_layout.addWidget(
+            self.delete_transaction_button
+        )
+
+        self.recycle_bin_button = QPushButton("♻ Recycle Bin")
+        self.recycle_bin_button.setMinimumHeight(38)
+        self.recycle_bin_button.setStyleSheet("""
+            QPushButton {
+                background-color: #374151;
+                color: white;
+                font-size: 13px;
+                font-weight: bold;
+                padding: 7px 16px;
+                border: 1px solid #4B5563;
+                border-radius: 7px;
+            }
+            QPushButton:hover {
+                background-color: #4B5563;
+            }
+            QPushButton:pressed {
+                background-color: #1F2937;
+            }
+        """)
+
+        self.recycle_bin_button.clicked.connect(
+            self.open_recycle_bin
+        )
+
+        action_buttons_layout.addWidget(self.recycle_bin_button)
+
+        main_layout.addLayout(action_buttons_layout)
 
         recent_transactions = summary["recent_transactions"]
 
@@ -1101,6 +1134,11 @@ class FinanceDashboard(QWidget):
 
     def open_account_management(self):
         dialog = AccountManagementDialog(self)
+        dialog.exec()
+        self.refresh_dashboard()
+
+    def open_recycle_bin(self):
+        dialog = RecycleBinDialog(self)
         dialog.exec()
         self.refresh_dashboard()
 
