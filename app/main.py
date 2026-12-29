@@ -7,7 +7,12 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QStackedWidget, QScrollArea
 )
-from PySide6.QtCore import Qt
+
+from PySide6.QtGui import QIcon, QPixmap, QPainter
+from PySide6.QtCore import QByteArray
+from PySide6.QtSvg import QSvgRenderer
+
+from PySide6.QtCore import Qt, QPropertyAnimation, QEasingCurve, QSize
 from PySide6.QtGui import QIcon
 from app.modules.tuition.student_form import StudentForm
 from app.modules.tuition.bulk_fee_waiver import BulkFeeWaiver
@@ -66,12 +71,12 @@ class MyDesk(QMainWindow):
                 color: #AAB7C9;
                 border: none;
                 border-radius: 8px;
-                padding: 13px;
+                padding: 13px 0px 13px 9px;
                 text-align: left;
                 font-size: 14px;
             }
             QPushButton#navButton:hover {
-                background-color: #26364D;
+                background-color: #202A38;
                 color: white;
             }
             QPushButton#navButton[active="true"] {
@@ -79,6 +84,12 @@ class MyDesk(QMainWindow):
                 color: white;
                 font-weight: bold;
             }
+
+            QPushButton#navButton[collapsed="true"] {
+                text-align: left;
+                padding: 12px 0px 12px 9px;
+            }
+
             QLabel#pageTitle {
                 font-size: 28px;
                 font-weight: bold;
@@ -115,6 +126,11 @@ class MyDesk(QMainWindow):
             }
         """)
 
+        self.sidebar_expanded = True
+        self.sidebar_expanded_width = 208
+        self.sidebar_collapsed_width = 56
+        self.sidebar_animation = None
+
         self.build_interface()
 
     def build_interface(self):
@@ -126,48 +142,191 @@ class MyDesk(QMainWindow):
         main_layout.setSpacing(0)
 
         # Sidebar
-        sidebar = QFrame()
-        sidebar.setObjectName("sidebar")
-        sidebar.setFixedWidth(235)
+        self.sidebar = QFrame()
+        self.sidebar.setObjectName("sidebar")
+        self.sidebar.setMinimumWidth(self.sidebar_collapsed_width)
+        self.sidebar.setMaximumWidth(self.sidebar_expanded_width)
 
-        side_layout = QVBoxLayout(sidebar)
-        side_layout.setContentsMargins(20, 30, 20, 20)
+        side_layout = QVBoxLayout(self.sidebar)
+
+        self.sidebar_layout = side_layout
+
+        side_layout.setContentsMargins(8, 30, 8, 20)
         side_layout.setSpacing(12)
 
-        brand = QLabel("MY DESK")
-        brand.setObjectName("brand")
+        self.sidebar_toggle_button = QPushButton("☰")
+        self.sidebar_toggle_button.setFixedSize(40, 40)
+        self.sidebar_toggle_button.setCursor(
+            Qt.CursorShape.PointingHandCursor
+        )
+        self.sidebar_toggle_button.setStyleSheet("""
+            QPushButton {
+                background-color: transparent;
+                color: white;
+                border: none;
+                font-size: 24px;
+                border-radius: 8px;
+            }
+            QPushButton:hover {
+                background-color: #26364D;
+            }
+        """)
+        self.sidebar_toggle_button.clicked.connect(self.toggle_sidebar)
 
-        tagline = QLabel("PERSONAL MANAGEMENT")
-        tagline.setObjectName("tagline")
+        self.brand_label = QLabel("MY DESK")
+        self.brand_label.setObjectName("brand")
 
-        side_layout.addWidget(brand)
-        side_layout.addWidget(tagline)
+        header_widget = QWidget()
+        header_layout = QHBoxLayout(header_widget)
+        header_layout.setContentsMargins(0, 0, 0, 0)
+        header_layout.setSpacing(8)
+
+        header_layout.setAlignment(Qt.AlignmentFlag.AlignLeft)
+
+        header_layout.addWidget(self.sidebar_toggle_button)
+        header_layout.addWidget(self.brand_label)
+        header_layout.addStretch()
+
+        side_layout.addWidget(header_widget)
+
         side_layout.addSpacing(35)
 
         self.nav_buttons = {}
 
         navigation = [
-            ("Dashboard", 0),
-            ("Tuition Manager", 1),
-            ("Finance Manager", 2),
+            ("dashboard", "Dashboard", 0),
+            ("tuition", "Tuition Manager", 1),
+            ("finance", "Finance Manager", 2),
         ]
 
-        for name, index in navigation:
-            button = QPushButton("  " + name)
+        svg_icons = {
+            "dashboard": """
+                <svg xmlns="http://www.w3.org/2000/svg"
+                    width="24" height="24" viewBox="0 0 24 24"
+                    fill="none" stroke="#AAB7C9"
+                    stroke-width="1.8" stroke-linecap="round"
+                    stroke-linejoin="round">
+                    <rect x="3" y="3" width="8" height="8" rx="1.5"/>
+                    <rect x="13" y="3" width="8" height="8" rx="1.5"/>
+                    <rect x="3" y="13" width="8" height="8" rx="1.5"/>
+                    <rect x="13" y="13" width="8" height="8" rx="1.5"/>
+                </svg>
+            """,
+
+            "tuition": """
+                <svg xmlns="http://www.w3.org/2000/svg"
+                    width="24" height="24" viewBox="0 0 24 24"
+                    fill="none" stroke="#AAB7C9"
+                    stroke-width="1.8" stroke-linecap="round"
+                    stroke-linejoin="round">
+                    <path d="M2 9l10-5 10 5-10 5L2 9z"/>
+                    <path d="M6 11v5c3 3 9 3 12 0v-5"/>
+                    <path d="M22 9v6"/>
+                </svg>
+            """,
+
+            "finance": """
+                <svg xmlns="http://www.w3.org/2000/svg"
+                    width="24" height="24" viewBox="0 0 24 24"
+                    fill="none" stroke="#AAB7C9"
+                    stroke-width="1.8" stroke-linecap="round"
+                    stroke-linejoin="round">
+                    <rect x="3" y="6" width="18" height="15" rx="2"/>
+                    <path d="M3 10h18"/>
+                    <path d="M16 15h2"/>
+                    <path d="M7 6V4h11"/>
+                </svg>
+            """,
+
+            "settings": """
+                <svg xmlns="http://www.w3.org/2000/svg"
+                    width="24" height="24" viewBox="0 0 24 24"
+                    fill="none" stroke="#AAB7C9"
+                    stroke-width="1.8" stroke-linecap="round"
+                    stroke-linejoin="round">
+
+                    <path d="
+                        M10 2.8
+                        H14
+                        L14.8 5.1
+                        L16.7 6.2
+                        L19 5.5
+                        L21 9
+                        L19.2 10.8
+                        L19.2 13
+                        L21 15
+                        L19 18.5
+                        L16.7 17.8
+                        L14.8 18.9
+                        L14 21.2
+                        H10
+                        L9.2 18.9
+                        L7.3 17.8
+                        L5 18.5
+                        L3 15
+                        L4.8 13
+                        L4.8 10.8
+                        L3 9
+                        L5 5.5
+                        L7.3 6.2
+                        L9.2 5.1
+                        Z
+                    "/>
+
+                    <circle cx="12" cy="12" r="3.2"/>
+                </svg>
+            """,
+
+        }
+
+        self.nav_svg_data = svg_icons
+
+        self.nav_svg_icons = {
+            key: self.create_svg_icon(svg)
+            for key, svg in svg_icons.items()
+        }
+
+        self.nav_button_data = {}
+
+        for icon_key, name, index in navigation:
+            button = QPushButton(name)
             button.setObjectName("navButton")
+            button.setProperty("collapsed", False)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setMinimumHeight(48)
+            button.setIcon(self.nav_svg_icons[icon_key])
+            button.setIconSize(QSize(22, 22))
+            button.setToolTip(name)
+
             button.clicked.connect(
                 lambda checked=False, i=index: self.navigate(i)
             )
 
             self.nav_buttons[index] = button
+            self.nav_button_data[index] = (icon_key, name)
+
             side_layout.addWidget(button)
 
+        self.settings_button = QPushButton("Settings")
+        self.settings_button.setObjectName("navButton")
+        self.settings_button.setProperty("collapsed", False)
+        self.settings_button.setCursor(
+            Qt.CursorShape.PointingHandCursor
+        )
+        self.settings_button.setMinimumHeight(48)
+        self.settings_button.setIcon(
+            self.nav_svg_icons["settings"]
+        )
+        self.settings_button.setIconSize(QSize(22, 22))
+        self.settings_button.setToolTip("Settings")
+
+        side_layout.addWidget(self.settings_button)
         side_layout.addStretch()
 
-        version = QLabel("MY DESK  |  VERSION 0.1")
-        version.setObjectName("muted")
-        side_layout.addWidget(version)
+        self.version_label = QLabel("MY DESK  |  VERSION 0.1")
+        self.version_label.setObjectName("muted")
+        self.version_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        side_layout.addWidget(self.version_label)
 
         # Main content area
         self.pages = QStackedWidget()
@@ -198,7 +357,7 @@ class MyDesk(QMainWindow):
 
         self.pages.addWidget(finance_scroll)
 
-        main_layout.addWidget(sidebar)
+        main_layout.addWidget(self.sidebar)
         main_layout.addWidget(self.pages, 1)
 
         self.navigate(0)
@@ -850,11 +1009,116 @@ class MyDesk(QMainWindow):
         dialog = CalendarManagement(self)
         dialog.exec()
 
+    def create_svg_icon(self, svg_data):
+        renderer = QSvgRenderer(QByteArray(svg_data.encode("utf-8")))
+
+        pixmap = QPixmap(22, 22)
+        pixmap.fill(Qt.GlobalColor.transparent)
+
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        renderer.render(painter)
+        painter.end()
+
+        return QIcon(pixmap)
+
+    def update_sidebar_contents(self):
+        if self.sidebar_expanded:
+            self.brand_label.show()
+            self.version_label.show()
+
+            self.sidebar_layout.setContentsMargins(
+                8, 30, 14, 20
+            )
+
+            self.sidebar_toggle_button.setText("☰")
+
+            for index, button in self.nav_buttons.items():
+                icon_key, name = self.nav_button_data[index]
+                button.setText(name)
+
+                button.setProperty("collapsed", False)
+                button.style().unpolish(button)
+                button.style().polish(button)
+                button.setMaximumWidth(16777215)
+
+            self.settings_button.setText("Settings")
+            self.settings_button.setProperty("collapsed", False)
+            self.settings_button.style().unpolish(self.settings_button)
+            self.settings_button.style().polish(self.settings_button)
+            self.settings_button.setMaximumWidth(16777215)
+
+        else:
+            self.brand_label.hide()
+            self.version_label.hide()
+
+            self.sidebar_layout.setContentsMargins(
+                8, 30, 8, 20
+            )
+
+            self.sidebar_toggle_button.setText("☰")
+
+            self.settings_button.setText("")
+            self.settings_button.setProperty("collapsed", True)
+            self.settings_button.style().unpolish(self.settings_button)
+            self.settings_button.style().polish(self.settings_button)
+            self.settings_button.setFixedWidth(40)
+
+            for index, button in self.nav_buttons.items():
+                icon_key, name = self.nav_button_data[index]
+                button.setText("")
+
+                button.setProperty("collapsed", True)
+                button.style().unpolish(button)
+                button.style().polish(button)
+                button.setFixedWidth(40)
+
+    def toggle_sidebar(self):
+        self.sidebar_expanded = not self.sidebar_expanded
+
+        start_width = self.sidebar.width()
+
+        if self.sidebar_expanded:
+            end_width = self.sidebar_expanded_width
+        else:
+            end_width = self.sidebar_collapsed_width
+
+        self.sidebar_animation = QPropertyAnimation(
+            self.sidebar, b"maximumWidth"
+        )
+        self.sidebar_animation.setDuration(300)
+        self.sidebar_animation.setStartValue(start_width)
+        self.sidebar_animation.setEndValue(end_width)
+        self.sidebar_animation.setEasingCurve(
+            QEasingCurve.Type.InOutCubic
+        )
+
+        if self.sidebar_expanded:
+            self.update_sidebar_contents()
+        else:
+            self.sidebar_animation.finished.connect(
+                self.update_sidebar_contents
+            )
+
+        self.sidebar_animation.start()
+
     def navigate(self, index):
         self.pages.setCurrentIndex(index)
 
         for button_index, button in self.nav_buttons.items():
-            button.setProperty("active", button_index == index)
+            is_active = button_index == index
+
+            button.setProperty("active", is_active)
+
+            icon_key, name = self.nav_button_data[button_index]
+
+            icon_color = "#FFFFFF" if is_active else "#AAB7C9"
+
+            svg = self.nav_svg_data[icon_key]
+            svg = svg.replace("#AAB7C9", icon_color)
+
+            button.setIcon(self.create_svg_icon(svg))
+
             button.style().unpolish(button)
             button.style().polish(button)
 
