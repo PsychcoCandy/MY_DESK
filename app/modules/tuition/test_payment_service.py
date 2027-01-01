@@ -5,10 +5,10 @@ import unittest
 
 from pathlib import Path
 from contextlib import contextmanager
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from app.database import db
-from app import main as app_main
+from app import startup
 from app.modules.tuition import payment_service
 from app.modules.tuition.payment_service import (
     generate_monthly_dues,
@@ -1343,11 +1343,11 @@ class StartupRepairTests(unittest.TestCase):
         self.assertEqual(before["status"], "Unpaid")
 
         with patch.object(
-            app_main,
+            startup,
             "repair_payment_allocations",
-            wraps=app_main.repair_payment_allocations
+            wraps=startup.repair_payment_allocations
         ) as repair_spy:
-            app_main.run_startup_repairs()
+            startup.run_startup_repairs()
             self.assertEqual(repair_spy.call_count, 1)
 
             after = get_student_fee_summary(student_id)
@@ -1355,7 +1355,7 @@ class StartupRepairTests(unittest.TestCase):
             self.assertEqual(after["advance_balance"], 0)
             self.assertEqual(after["status"], "Paid")
 
-            app_main.run_startup_repairs()
+            startup.run_startup_repairs()
             self.assertEqual(repair_spy.call_count, 1)
 
 
@@ -1429,15 +1429,14 @@ class StartupMonthlyDuesTests(unittest.TestCase):
                 (active_id, "2026-11", 400)
             )
 
-        with patch.object(
-            app_main.QMessageBox,
-            "question",
-            return_value=app_main.QMessageBox.StandardButton.Yes
-        ) as mock_question:
-            app_main.generate_startup_monthly_dues(current_month="2027-01")
+        confirm_mock = MagicMock(return_value=True)
+        startup.generate_startup_monthly_dues(
+            current_month="2027-01",
+            confirm_past_dues=confirm_mock,
+        )
 
-        mock_question.assert_called_once()
-        dialog_message = mock_question.call_args[0][2]
+        confirm_mock.assert_called_once()
+        dialog_message = confirm_mock.call_args[0][1]
         self.assertIn("2", dialog_message)
         self.assertIn("1,000", dialog_message)
 
@@ -1477,15 +1476,14 @@ class StartupMonthlyDuesTests(unittest.TestCase):
             "Rahul", "2026-10-15", 500, "2026-10"
         )
 
-        with patch.object(
-            app_main.QMessageBox,
-            "question",
-            return_value=app_main.QMessageBox.StandardButton.No
-        ) as mock_question:
-            app_main.generate_startup_monthly_dues(current_month="2027-01")
+        confirm_mock = MagicMock(return_value=False)
+        startup.generate_startup_monthly_dues(
+            current_month="2027-01",
+            confirm_past_dues=confirm_mock,
+        )
 
-        mock_question.assert_called_once()
-        dialog_message = mock_question.call_args[0][2]
+        confirm_mock.assert_called_once()
+        dialog_message = confirm_mock.call_args[0][1]
         self.assertIn("3", dialog_message)
         self.assertIn("1,500", dialog_message)
 
@@ -1510,13 +1508,13 @@ class StartupMonthlyDuesTests(unittest.TestCase):
             "Alice", "2027-01-01", 600, "2027-01"
         )
 
-        with patch.object(
-            app_main.QMessageBox,
-            "question"
-        ) as mock_question:
-            app_main.generate_startup_monthly_dues(current_month="2027-01")
+        confirm_mock = MagicMock()
+        startup.generate_startup_monthly_dues(
+            current_month="2027-01",
+            confirm_past_dues=confirm_mock,
+        )
 
-        mock_question.assert_not_called()
+        confirm_mock.assert_not_called()
 
         with db.get_connection() as connection:
             rows = connection.execute(

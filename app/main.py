@@ -27,16 +27,12 @@ from app.modules.tuition.backup_screen import BackupScreen
 from pathlib import Path
 from app.modules.finance.finance_dashboard import FinanceDashboard
 from app.modules.settings.settings_page import SettingsPage
-from app.modules.settings.settings_service import (
-    get_setting,
-    save_setting,
+from app.modules.settings.settings_service import get_setting
+from app.startup import (
+    generate_startup_monthly_dues,
+    run_startup_repairs,
 )
-from app.modules.tuition.payment_service import (
-    generate_monthly_dues,
-    generate_past_monthly_dues,
-    preview_missing_past_dues,
-    repair_payment_allocations,
-)
+from app.version import APP_VERSION
 
 
 
@@ -335,7 +331,7 @@ class MyDesk(QMainWindow):
         side_layout.addWidget(self.settings_button)
         side_layout.addStretch()
 
-        self.version_label = QLabel("MY DESK  |  VERSION 0.1")
+        self.version_label = QLabel(f"MY DESK  |  VERSION {APP_VERSION}")
         self.version_label.setObjectName("muted")
         self.version_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         side_layout.addWidget(self.version_label)
@@ -1176,40 +1172,16 @@ class MyDesk(QMainWindow):
             self.settings_button
         )
 
-def run_startup_repairs():
-    """Run one-time data repairs at startup if not yet applied."""
-
-    if get_setting("payment_allocations_repaired", "false") != "true":
-        repair_payment_allocations()
-        save_setting("payment_allocations_repaired", "true")
-
-
-def generate_startup_monthly_dues(current_month=None):
-    """Create missing monthly dues on startup after confirming past months."""
-
-    preview = preview_missing_past_dues(current_month)
-
-    if preview["dues_count"] > 0:
-        due_word = "due" if preview["dues_count"] == 1 else "dues"
-        confirmation = QMessageBox.question(
-            None,
-            "Missing Past Monthly Dues",
-            (
-                f"There are {preview['dues_count']} missing monthly fee "
-                f"{due_word} from past months totaling "
-                f"₹{preview['total_amount']:,}.\n\n"
-                "Do you want to create these past dues now?\n"
-                "Existing dues will not be changed."
-            ),
-            QMessageBox.StandardButton.Yes
-            | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-
-        if confirmation == QMessageBox.StandardButton.Yes:
-            generate_past_monthly_dues(current_month)
-
-    generate_monthly_dues(current_month)
+def _confirm_past_dues_dialog(title, message):
+    confirmation = QMessageBox.question(
+        None,
+        title,
+        message,
+        QMessageBox.StandardButton.Yes
+        | QMessageBox.StandardButton.No,
+        QMessageBox.StandardButton.No,
+    )
+    return confirmation == QMessageBox.StandardButton.Yes
 
 
 if __name__ == "__main__":
@@ -1218,7 +1190,9 @@ if __name__ == "__main__":
     run_startup_repairs()
 
     app = QApplication(sys.argv)
-    generate_startup_monthly_dues()
+    generate_startup_monthly_dues(
+        confirm_past_dues=_confirm_past_dues_dialog
+    )
 
     window = MyDesk()
     window.show()

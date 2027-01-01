@@ -4,9 +4,9 @@
 
 It provides a simple, practical way to manage tuition students, payments, batches, attendance, and records without relying on spreadsheets.
 
-## Version 1.0
+## Version 1.1
 
-MY DESK V1.0 focuses on tuition management and is designed for individual tutors and small tuition centres.
+MY DESK V1.1 combines tuition management and personal finance management in one offline-first desktop app, along with application settings and automatic startup backups.
 
 ## Features
 
@@ -47,10 +47,40 @@ MY DESK V1.0 focuses on tuition management and is designed for individual tutors
 - Student payment summaries.
 
 #### Backup and Restore
-- Create database backups.
-- View available backups.
-- Restore data from a selected backup.
+- Automatic daily backup at startup (before database migrations), keeping the newest 10 backups.
+- Create database backups manually.
+- View available backups and the backup folder path.
+- Restore data from a verified MY DESK backup.
 - Automatically create a safety backup before restoring.
+
+### Finance Manager
+
+#### Account Management
+- Create and manage cash and bank accounts.
+- Track individual account balances and active/inactive status.
+
+#### Transactions & Recycle Bin
+- Record income and expense transactions linked to accounts.
+- Prevent expenses that would make an account balance negative.
+- Edit transactions or soft-delete and restore them from the Recycle Bin.
+
+#### Transfers
+- Transfer funds between accounts while preserving non-negative balances.
+- Edit, delete, and restore transfer records.
+
+#### Investments
+- Track stocks, mutual funds, fixed deposits, and other holdings.
+- Record purchases, sales, and manual valuations.
+- Automatically calculate holdings value and realized profit/loss.
+
+#### Dashboards and Reports
+- Financial Position, Available Balance, Investment Value, and realized profit/loss cards.
+- Monthly and yearly income, expense, and savings summaries.
+- Yearly category breakdowns including realized investment profits.
+
+### Workspace & Settings
+- Collapsible sidebar navigation across Dashboard, Tuition Manager, Finance Manager, and Settings.
+- Settings page to configure the startup page, inspect database location and size, and open Backup & Restore.
 
 ## Installation
 
@@ -125,6 +155,12 @@ python -m venv .venv
 python -m pip install -r requirements.txt
 ```
 
+To build the Windows executable, also install the packaging dependencies in `requirements-dev.txt`:
+
+```powershell
+python -m pip install -r requirements-dev.txt
+```
+
 ### 6. Run the application
 
 ```powershell
@@ -141,7 +177,13 @@ python -m pytest
 
 ## Building the Windows Application
 
-The project uses PyInstaller to package the application.
+The project uses PyInstaller (included in `requirements-dev.txt`) to package the application.
+
+Install packaging dependencies if needed:
+
+```powershell
+python -m pip install -r requirements-dev.txt
+```
 
 Example build command:
 
@@ -151,7 +193,7 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed --name MY_DESK --
 
 The installer script is provided as:
 
-`MY_DESK_V1.0.iss`
+`MY_DESK_V1.1.iss`
 
 It can be opened and compiled using Inno Setup 7.
 
@@ -167,16 +209,21 @@ MY_DESK/
 │   │   └── test_backup_service.py
 │   │
 │   ├── modules/
+│   │   ├── finance/
+│   │   ├── settings/
 │   │   └── tuition/
 │   │
-│   └── main.py
+│   ├── main.py
+│   ├── startup.py
+│   └── version.py
 │
 ├── data/
 ├── dist/
 ├── MY_DESK.spec
-├── MY_DESK_V1.0.iss
+├── MY_DESK_V1.1.iss
 ├── my_desk_icon.ico
 ├── requirements.txt
+├── requirements-dev.txt
 ├── .gitignore
 └── README.md
 ```
@@ -186,7 +233,7 @@ Generated databases, backups, and build artifacts are excluded from Git version 
 ## Development Roadmap
 
 - **V1.0:** Tuition Manager, student records, fee management, batch management, attendance, dashboards, and backup/restore.
-- **V1.1:** Planned Finance Manager and additional improvements.
+- **V1.1 (Released):** Finance Manager (accounts, transactions, transfers, investments, recycle bin), Settings page, automatic startup backup, collapsible sidebar, and reliability fixes.
 
 ## License
 
