@@ -8,8 +8,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QPushButton,
     QStackedWidget,
-    QComboBox,
-    QCheckBox
+    QComboBox
 )
 
 from app.modules.settings.settings_service import (
@@ -20,6 +19,7 @@ from app.modules.settings.settings_service import (
 
 from pathlib import Path
 from app.database.db import DATABASE_PATH
+from app.modules.tuition.backup_screen import BackupScreen
 
 class SettingsPage(QWidget):
     def __init__(self):
@@ -155,64 +155,6 @@ class SettingsPage(QWidget):
             panel_layout.addWidget(heading)
 
             if index == 0:
-                # Appearance setting
-                appearance_title = QLabel("Appearance")
-                appearance_title.setStyleSheet(
-                    "font-size: 15px; font-weight: bold;"
-                )
-
-                appearance_description = QLabel(
-                    "Choose how MY DESK looks."
-                )
-                appearance_description.setObjectName("muted")
-
-                panel_layout.addWidget(appearance_title)
-                panel_layout.addWidget(appearance_description)
-
-                self.appearance_combo = QComboBox()
-                self.appearance_combo.addItem("Dark Mode", "dark")
-                self.appearance_combo.setFixedWidth(220)
-                self.appearance_combo.setMinimumHeight(38)
-
-                saved_appearance = get_setting("appearance", "dark")
-
-                appearance_index = self.appearance_combo.findData(
-                    saved_appearance
-                )
-
-                if appearance_index >= 0:
-                    self.appearance_combo.setCurrentIndex(appearance_index)
-
-                self.appearance_combo.currentIndexChanged.connect(
-                    lambda: save_setting(
-                        "appearance",
-                        self.appearance_combo.currentData()
-                    )
-                )
-
-                self.appearance_combo.setStyleSheet("""
-                    QComboBox {
-                        background-color: #0F172A;
-                        color: #E5E7EB;
-                        border: 1px solid #334155;
-                        border-radius: 7px;
-                        padding: 8px 12px;
-                    }
-
-                    QComboBox::drop-down {
-                        border: none;
-                        width: 25px;
-                    }
-
-                    QComboBox QAbstractItemView {
-                        background-color: #172235;
-                        color: #E5E7EB;
-                        selection-background-color: #29466F;
-                    }
-                """)
-
-                panel_layout.addWidget(self.appearance_combo)
-
                 # Startup Page setting
                 startup_title = QLabel("Startup Page")
                 startup_title.setStyleSheet(
@@ -235,46 +177,28 @@ class SettingsPage(QWidget):
                 self.startup_combo.setFixedWidth(220)
                 self.startup_combo.setMinimumHeight(38)
 
-                self.startup_combo.setStyleSheet(
-                    self.appearance_combo.styleSheet()
-                )
-
-                panel_layout.addWidget(self.startup_combo)
-
-                # Delete confirmation preference
-                self.confirm_delete_checkbox = QCheckBox(
-                    "Confirm before deleting records"
-                )
-
-                self.confirm_delete_checkbox.setStyleSheet("""
-                    QCheckBox {
+                self.startup_combo.setStyleSheet("""
+                    QComboBox {
+                        background-color: #0F172A;
                         color: #E5E7EB;
-                        font-size: 13px;
-                        spacing: 10px;
+                        border: 1px solid #334155;
+                        border-radius: 7px;
+                        padding: 8px 12px;
                     }
 
-                    QCheckBox::indicator {
-                        width: 18px;
-                        height: 18px;
+                    QComboBox::drop-down {
+                        border: none;
+                        width: 25px;
+                    }
+
+                    QComboBox QAbstractItemView {
+                        background-color: #172235;
+                        color: #E5E7EB;
+                        selection-background-color: #29466F;
                     }
                 """)
 
-                saved_confirmation = (
-                    get_setting("confirm_before_delete", "true") == "true"
-                )
-
-                self.confirm_delete_checkbox.setChecked(
-                    saved_confirmation
-                )
-
-                self.confirm_delete_checkbox.stateChanged.connect(
-                    lambda state: save_setting(
-                        "confirm_before_delete",
-                        "true" if state else "false"
-                    )
-                )
-
-                panel_layout.addWidget(self.confirm_delete_checkbox)
+                panel_layout.addWidget(self.startup_combo)
 
                 saved_startup = int(
                     get_setting("startup_page", "0")
@@ -351,6 +275,33 @@ class SettingsPage(QWidget):
                 panel_layout.addWidget(backup_title)
                 panel_layout.addWidget(backup_description)
 
+                self.open_backup_button = QPushButton(
+                    "Open Backup & Restore"
+                )
+                self.open_backup_button.setCursor(
+                    Qt.CursorShape.PointingHandCursor
+                )
+                self.open_backup_button.setFixedWidth(220)
+                self.open_backup_button.setMinimumHeight(40)
+                self.open_backup_button.setStyleSheet("""
+                    QPushButton {
+                        background-color: #356CCB;
+                        color: white;
+                        border: none;
+                        border-radius: 7px;
+                        padding: 10px 18px;
+                        font-weight: bold;
+                    }
+
+                    QPushButton:hover {
+                        background-color: #477FDF;
+                    }
+                """)
+                self.open_backup_button.clicked.connect(
+                    self.open_backup_screen
+                )
+                panel_layout.addWidget(self.open_backup_button)
+
                 panel_layout.addStretch()
 
             else:
@@ -383,3 +334,7 @@ class SettingsPage(QWidget):
 
             button.style().unpolish(button)
             button.style().polish(button)
+
+    def open_backup_screen(self):
+        dialog = BackupScreen(self)
+        dialog.exec()

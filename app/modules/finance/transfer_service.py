@@ -1,6 +1,7 @@
 from datetime import date
 
 from app.database import db
+from app.modules.finance import account_service
 
 
 def create_transfer(
@@ -45,6 +46,10 @@ def create_transfer(
 
         if any(not account["is_active"] for account in accounts):
             raise ValueError("Both accounts must be active.")
+
+        account_service.ensure_sufficient_balance(
+            connection, from_account_id, amount
+        )
 
         cursor = connection.execute(
             """
@@ -128,6 +133,32 @@ def update_transfer(
         if any(not account["is_active"] for account in accounts):
             raise ValueError("Both accounts must be active.")
 
+        existing = connection.execute(
+            """
+            SELECT from_account_id, to_account_id
+            FROM finance_account_transfers
+            WHERE id = ?
+                AND is_deleted = 0
+            """,
+            (transfer_id,),
+        ).fetchone()
+
+        if existing is None:
+            return False
+
+        affected_accounts = {
+            existing["from_account_id"],
+            existing["to_account_id"],
+            from_account_id,
+            to_account_id,
+        }
+        previous_balances = {
+            acct_id: account_service.get_account_balance(
+                acct_id, connection=connection
+            )
+            for acct_id in affected_accounts
+        }
+
         cursor = connection.execute(
             """
             UPDATE finance_account_transfers
@@ -149,6 +180,11 @@ def update_transfer(
                 transfer_id,
             ),
         )
+
+        if cursor.rowcount > 0:
+            account_service.ensure_non_negative_balances(
+                connection, affected_accounts, previous_balances
+            )
 
         return cursor.rowcount > 0
 

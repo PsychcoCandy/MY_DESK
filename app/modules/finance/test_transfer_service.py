@@ -839,3 +839,106 @@ def test_update_transfer_rejects_non_text_description(
             "2026-12-22",
             description,
         )
+
+def test_create_transfer_rejects_amount_exceeding_balance(
+    finance_database,
+):
+    from app.modules.finance import account_service
+
+    cash_id = account_service.create_account("Cash", "cash", 10000)
+    bank_id = account_service.create_account("Bank", "bank", 20000)
+
+    with pytest.raises(
+        ValueError,
+        match="Insufficient account balance",
+    ):
+        transfer_service.create_transfer(
+            cash_id,
+            bank_id,
+            15000,
+            "2026-12-22",
+        )
+
+    assert account_service.get_account_balance(cash_id) == 10000
+    assert account_service.get_account_balance(bank_id) == 20000
+    assert transfer_service.get_transfers() == []
+
+def test_update_transfer_allows_editing_without_double_counting(
+    finance_database,
+):
+    from app.modules.finance import account_service
+
+    cash_id = account_service.create_account("Cash", "cash", 10000)
+    bank_id = account_service.create_account("Bank", "bank", 20000)
+
+    transfer_id = transfer_service.create_transfer(
+        cash_id,
+        bank_id,
+        4000,
+        "2026-12-22",
+    )
+
+    updated = transfer_service.update_transfer(
+        transfer_id,
+        cash_id,
+        bank_id,
+        8000,
+        "2026-12-22",
+    )
+
+    assert updated is True
+    assert account_service.get_account_balance(cash_id) == 2000
+    assert account_service.get_account_balance(bank_id) == 28000
+
+def test_update_transfer_rejects_change_making_balance_negative(
+    finance_database,
+):
+    from app.modules.finance import account_service, transaction_service
+
+    cash_id = account_service.create_account("Cash", "cash", 10000)
+    bank_id = account_service.create_account("Bank", "bank", 0)
+
+    transfer_id = transfer_service.create_transfer(
+        cash_id,
+        bank_id,
+        5000,
+        "2026-12-22",
+    )
+
+    transaction_service.create_transaction(
+        "expense",
+        4000,
+        "Expenses",
+        bank_id,
+        "2026-12-23",
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="Insufficient account balance",
+    ):
+        transfer_service.update_transfer(
+            transfer_id,
+            cash_id,
+            bank_id,
+            11000,
+            "2026-12-22",
+        )
+
+    assert account_service.get_account_balance(cash_id) == 5000
+    assert account_service.get_account_balance(bank_id) == 1000
+
+    with pytest.raises(
+        ValueError,
+        match="Insufficient account balance",
+    ):
+        transfer_service.update_transfer(
+            transfer_id,
+            cash_id,
+            bank_id,
+            2000,
+            "2026-12-22",
+        )
+
+    assert account_service.get_account_balance(cash_id) == 5000
+    assert account_service.get_account_balance(bank_id) == 1000

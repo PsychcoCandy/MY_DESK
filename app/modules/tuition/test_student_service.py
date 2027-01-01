@@ -427,6 +427,33 @@ class StudentRegistrationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             set_student_active_status(9999, False)
 
+    def test_register_duplicate_name_and_phone_warns_but_allows(self):
+        import warnings
+
+        first_id = register_student(
+            "Rahul", "Class 8", "ABC School",
+            ["English"], "9876543210", 500, "2026-11-01"
+        )
+
+        with self.assertWarns(UserWarning):
+            second_id = register_student(
+                "rahul", "Class 8", "ABC School",
+                ["English"], "9876543210", 500, "2026-11-01"
+            )
+
+        self.assertNotEqual(first_id, second_id)
+        self.assertEqual(len(list_students()), 2)
+
+        # Different phone number should not warn.
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            register_student(
+                "Rahul", "Class 8", "ABC School",
+                ["English"], "1111111111", 500, "2026-11-01"
+            )
+
+        self.assertEqual(caught, [])
+
 
 if __name__ == "__main__":
     unittest.main()

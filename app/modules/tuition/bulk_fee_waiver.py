@@ -161,8 +161,6 @@ class BulkFeeWaiver(QWidget):
         layout.addWidget(card)
         layout.addStretch()
 
-        self.preview_button.clicked.connect(self.show_preview)
-
     def show_preview(self):
         fee_month = self.month_selector.currentData()
 

@@ -43,15 +43,24 @@ def test_get_dashboard_summary_calculates_financial_position(
 ):
     from app.modules.finance import account_service, investment_service
 
-    account_service.create_account(
+    account_id = account_service.create_account(
         "Cash",
         "cash",
-        5000,
+        7000,
     )
 
     investment_id = investment_service.create_investment(
         "stocks",
         "Test Stock",
+    )
+
+    investment_service.create_investment_transaction(
+        investment_id,
+        account_id,
+        "purchase",
+        10,
+        2000,
+        "2026-12-20",
     )
 
     investment_service.create_investment_valuation(
@@ -274,11 +283,26 @@ def test_get_dashboard_summary_excludes_deleted_income_from_monthly_summary(
 def test_get_dashboard_summary_uses_latest_investment_valuation(
     finance_database,
 ):
-    from app.modules.finance import investment_service
+    from app.modules.finance import account_service, investment_service
+
+    account_id = account_service.create_account(
+        "Bank",
+        "bank",
+        2000,
+    )
 
     investment_id = investment_service.create_investment(
         "stocks",
         "Test Stock",
+    )
+
+    investment_service.create_investment_transaction(
+        investment_id,
+        account_id,
+        "purchase",
+        10,
+        2000,
+        "2026-12-01",
     )
 
     investment_service.create_investment_valuation(
@@ -319,7 +343,13 @@ def test_get_dashboard_summary_includes_inactive_account_balance(
 def test_get_dashboard_summary_sums_multiple_investment_values(
     finance_database,
 ):
-    from app.modules.finance import investment_service
+    from app.modules.finance import account_service, investment_service
+
+    account_id = account_service.create_account(
+        "Bank",
+        "bank",
+        7000,
+    )
 
     stock_id = investment_service.create_investment(
         "stocks",
@@ -329,6 +359,24 @@ def test_get_dashboard_summary_sums_multiple_investment_values(
     mutual_fund_id = investment_service.create_investment(
         "mutual_funds",
         "Test Mutual Fund",
+    )
+
+    investment_service.create_investment_transaction(
+        stock_id,
+        account_id,
+        "purchase",
+        10,
+        3000,
+        "2026-12-01",
+    )
+
+    investment_service.create_investment_transaction(
+        mutual_fund_id,
+        account_id,
+        "purchase",
+        10,
+        4000,
+        "2026-12-01",
     )
 
     investment_service.create_investment_valuation(
@@ -415,3 +463,165 @@ def test_get_dashboard_summary_excludes_deleted_investment_profit_loss(
 
     assert result["monthly_summary"]["investment_profit_loss"] == 0
     assert result["monthly_summary"]["investment_sale_count"] == 0
+
+def test_get_dashboard_summary_buy_only_uses_cost_without_valuation(
+    finance_database,
+):
+    from app.modules.finance import account_service, investment_service
+
+    account_id = account_service.create_account(
+        "Cash",
+        "cash",
+        10000,
+    )
+
+    investment_id = investment_service.create_investment(
+        "stocks",
+        "Test Stock",
+    )
+
+    investment_service.create_investment_transaction(
+        investment_id,
+        account_id,
+        "purchase",
+        10,
+        4000,
+        "2026-12-01",
+    )
+
+    result = dashboard_service.get_dashboard_summary(2026, 12)
+
+    assert result["available_balance"] == 6000
+    assert result["investment_value"] == 4000
+    assert result["financial_position"] == 10000
+
+def test_get_dashboard_summary_full_sale_zeroes_old_valuation(
+    finance_database,
+):
+    from app.modules.finance import account_service, investment_service
+
+    account_id = account_service.create_account(
+        "Cash",
+        "cash",
+        10000,
+    )
+
+    investment_id = investment_service.create_investment(
+        "stocks",
+        "Test Stock",
+    )
+
+    investment_service.create_investment_transaction(
+        investment_id,
+        account_id,
+        "purchase",
+        10,
+        4000,
+        "2026-12-01",
+    )
+
+    investment_service.create_investment_valuation(
+        investment_id,
+        6000,
+        "2026-12-10",
+    )
+
+    investment_service.create_investment_transaction(
+        investment_id,
+        account_id,
+        "sale",
+        10,
+        6000,
+        "2026-12-20",
+        2000,
+    )
+
+    result = dashboard_service.get_dashboard_summary(2026, 12)
+
+    assert result["available_balance"] == 12000
+    assert result["investment_value"] == 0
+    assert result["financial_position"] == 12000
+
+def test_get_dashboard_summary_partial_sale_reduces_valuation_proportionally(
+    finance_database,
+):
+    from app.modules.finance import account_service, investment_service
+
+    account_id = account_service.create_account(
+        "Cash",
+        "cash",
+        10000,
+    )
+
+    investment_id = investment_service.create_investment(
+        "stocks",
+        "Test Stock",
+    )
+
+    investment_service.create_investment_transaction(
+        investment_id,
+        account_id,
+        "purchase",
+        10,
+        4000,
+        "2026-12-01",
+    )
+
+    investment_service.create_investment_valuation(
+        investment_id,
+        6000,
+        "2026-12-10",
+    )
+
+    investment_service.create_investment_transaction(
+        investment_id,
+        account_id,
+        "sale",
+        5,
+        3000,
+        "2026-12-20",
+        1000,
+    )
+
+    result = dashboard_service.get_dashboard_summary(2026, 12)
+
+    assert result["available_balance"] == 9000
+    assert result["investment_value"] == 3000
+    assert result["financial_position"] == 12000
+
+def test_get_dashboard_summary_uses_entered_valuation_over_cost(
+    finance_database,
+):
+    from app.modules.finance import account_service, investment_service
+
+    account_id = account_service.create_account(
+        "Cash",
+        "cash",
+        10000,
+    )
+
+    investment_id = investment_service.create_investment(
+        "stocks",
+        "Test Stock",
+    )
+
+    investment_service.create_investment_transaction(
+        investment_id,
+        account_id,
+        "purchase",
+        10,
+        4000,
+        "2026-12-01",
+    )
+
+    investment_service.create_investment_valuation(
+        investment_id,
+        5500,
+        "2026-12-10",
+    )
+
+    result = dashboard_service.get_dashboard_summary(2026, 12)
+
+    assert result["available_balance"] == 6000
+    assert result["investment_value"] == 5500
+    assert result["financial_position"] == 11500

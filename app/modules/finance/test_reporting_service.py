@@ -625,3 +625,116 @@ def test_get_yearly_summary_supports_year_9999(
     assert result["income"] == 0
     assert result["expense"] == 0
     assert result["savings"] == 0
+
+def test_get_yearly_category_breakdown_maps_investment_sales(
+    finance_database,
+):
+    account_id = account_service.create_account("Bank", "bank", 100000)
+
+    stock_id = investment_service.create_investment("stocks", "Test Stock")
+    mf_id = investment_service.create_investment("mutual_funds", "Test MF")
+    fd_id = investment_service.create_investment("fixed_deposit", "Test FD")
+    other_id = investment_service.create_investment("other", "Test Gold")
+
+    for inv_id in (stock_id, mf_id, fd_id, other_id):
+        investment_service.create_investment_transaction(
+            inv_id, account_id, "purchase", 10, 10000, "2026-01-10"
+        )
+
+    investment_service.create_investment_transaction(
+        stock_id, account_id, "sale", 5, 7000, "2026-03-15",
+        realized_profit_loss=2000,
+    )
+    investment_service.create_investment_transaction(
+        mf_id, account_id, "sale", 5, 6500, "2026-06-15",
+        realized_profit_loss=1500,
+    )
+    investment_service.create_investment_transaction(
+        fd_id, account_id, "sale", 5, 5500, "2026-09-15",
+        realized_profit_loss=500,
+    )
+    investment_service.create_investment_transaction(
+        other_id, account_id, "sale", 5, 5300, "2026-09-20",
+        realized_profit_loss=300,
+    )
+
+    # Deleted sales and other-year sales must not appear.
+    deleted_sale_id = investment_service.create_investment_transaction(
+        stock_id, account_id, "sale", 2, 3000, "2026-04-01",
+        realized_profit_loss=1000,
+    )
+    investment_service.delete_investment_transaction(deleted_sale_id)
+
+    investment_service.create_investment_transaction(
+        stock_id, account_id, "sale", 2, 3000, "2027-01-05",
+        realized_profit_loss=1000,
+    )
+
+    breakdown = reporting_service.get_yearly_category_breakdown(2026)
+
+    assert breakdown["income"]["Stock Profits"][3] == 2000
+    assert breakdown["income"]["Stock Profits"][4] == 0
+    assert breakdown["income"]["Mutual Fund Profits"][6] == 1500
+    assert breakdown["income"]["Other Income"][9] == 800
+
+def test_get_yearly_category_breakdown_totals_match_income_cards(
+    finance_database,
+):
+    account_id = account_service.create_account("Bank", "bank", 100000)
+
+    transaction_service.create_transaction(
+        "income", 20000, "Tuition", account_id, "2026-02-10"
+    )
+    transaction_service.create_transaction(
+        "income", 15000, "Job", account_id, "2026-06-05"
+    )
+    transaction_service.create_transaction(
+        "income", 1000, "Other Income", account_id, "2026-06-20"
+    )
+    transaction_service.create_transaction(
+        "expense", 4000, "Food", account_id, "2026-06-25"
+    )
+
+    stock_id = investment_service.create_investment("stocks", "Reliance")
+    mf_id = investment_service.create_investment("mutual_funds", "Nifty 50")
+    other_id = investment_service.create_investment("other", "Gold")
+
+    for inv_id in (stock_id, mf_id, other_id):
+        investment_service.create_investment_transaction(
+            inv_id, account_id, "purchase", 20, 20000, "2026-01-05"
+        )
+
+    investment_service.create_investment_transaction(
+        stock_id, account_id, "sale", 5, 7500, "2026-03-10",
+        realized_profit_loss=2500,
+    )
+    investment_service.create_investment_transaction(
+        stock_id, account_id, "sale", 5, 4200, "2026-08-12",
+        realized_profit_loss=-800,
+    )
+    investment_service.create_investment_transaction(
+        mf_id, account_id, "sale", 5, 6200, "2026-06-18",
+        realized_profit_loss=1200,
+    )
+    investment_service.create_investment_transaction(
+        other_id, account_id, "sale", 5, 5400, "2026-06-28",
+        realized_profit_loss=400,
+    )
+
+    breakdown = reporting_service.get_yearly_category_breakdown(2026)
+    yearly = reporting_service.get_yearly_summary(2026)
+
+    for month in range(1, 13):
+        monthly_card = reporting_service.get_monthly_summary(2026, month)
+        table_month_total = sum(
+            breakdown["income"][category][month]
+            for category in reporting_service.INCOME_CATEGORIES
+        )
+        assert table_month_total == monthly_card["income"]
+
+    table_yearly_income_total = sum(
+        breakdown["income"][category][month]
+        for category in reporting_service.INCOME_CATEGORIES
+        for month in range(1, 13)
+    )
+    assert table_yearly_income_total == yearly["income"]

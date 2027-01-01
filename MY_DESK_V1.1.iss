@@ -3,7 +3,7 @@
 ; Non-commercial use only.
 
 #define MyAppName "MY DESK"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.1.0"
 #define MyAppPublisher "MY DESK"
 #define MyAppExeName "MY_DESK.exe"
 #define DoubleAmp(Value) StringChange(Value, "&", "&&")
@@ -29,7 +29,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 DisableProgramGroupPage=yes
 ; Remove the following line to run in administrative install mode (install for all users).
 PrivilegesRequired=lowest
-OutputBaseFilename=mysetup
+OutputBaseFilename=MY_DESK_Setup
 SolidCompression=yes
 WizardStyle=modern dynamic
 

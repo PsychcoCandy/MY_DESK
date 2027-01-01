@@ -1,5 +1,6 @@
 import math
 from app.database import db
+from app.modules.finance import account_service
 
 
 INVESTMENT_TYPES = [
@@ -221,6 +222,11 @@ def create_investment_transaction(
                     "Sale quantity exceeds available holdings."
                 )
 
+        if transaction_type == "purchase":
+            account_service.ensure_sufficient_balance(
+                connection, account_id, amount
+            )
+
         cursor = connection.execute(
             """
             INSERT INTO finance_investment_transactions (
@@ -368,7 +374,7 @@ def update_investment_transaction(
 
         existing_transaction = connection.execute(
             """
-            SELECT id, investment_id, transaction_type, quantity
+            SELECT id, investment_id, account_id, transaction_type, quantity
             FROM finance_investment_transactions
             WHERE id = ?
               AND is_deleted = 0
@@ -449,6 +455,14 @@ def update_investment_transaction(
                 "Purchase update would create negative holdings."
             )
 
+        affected_accounts = {existing_transaction["account_id"], account_id}
+        previous_balances = {
+            acct_id: account_service.get_account_balance(
+                acct_id, connection=connection
+            )
+            for acct_id in affected_accounts
+        }
+
         cursor = connection.execute(
             """
             UPDATE finance_investment_transactions
@@ -475,6 +489,11 @@ def update_investment_transaction(
                 transaction_id,
             ),
         )
+
+        if cursor.rowcount > 0:
+            account_service.ensure_non_negative_balances(
+                connection, affected_accounts, previous_balances
+            )
 
         return cursor.rowcount > 0
 
@@ -702,7 +721,7 @@ def get_investment_summary(investment_id):
 
         valuation = connection.execute(
             """
-            SELECT current_value
+            SELECT current_value, valuation_date
             FROM finance_investment_valuations
             WHERE investment_id = ?
             ORDER BY valuation_date DESC, id DESC
@@ -713,21 +732,48 @@ def get_investment_summary(investment_id):
 
         purchased = transactions["total_purchased_quantity"]
         sold = transactions["total_sold_quantity"]
+        remaining_quantity = purchased - sold
         purchase_amount = transactions["total_purchase_amount"]
 
         average_cost = (
             purchase_amount / purchased if purchased > 0 else 0
         )
 
+        if remaining_quantity <= 0:
+            current_value = 0
+        elif valuation is None:
+            current_value = average_cost * remaining_quantity
+        else:
+            sold_after = connection.execute(
+                """
+                SELECT COALESCE(SUM(quantity), 0) AS sold_after
+                FROM finance_investment_transactions
+                WHERE investment_id = ?
+                  AND transaction_type = 'sale'
+                  AND is_deleted = 0
+                  AND transaction_date > ?
+                """,
+                (investment_id, valuation["valuation_date"]),
+            ).fetchone()["sold_after"]
+
+            if sold_after > 0:
+                current_value = (
+                    valuation["current_value"]
+                    * (
+                        remaining_quantity
+                        / (remaining_quantity + sold_after)
+                    )
+                )
+            else:
+                current_value = valuation["current_value"]
+
         return {
             "investment_id": investment_id,
             "total_purchased_quantity": purchased,
             "total_sold_quantity": sold,
-            "remaining_quantity": purchased - sold,
+            "remaining_quantity": remaining_quantity,
             "total_purchase_amount": purchase_amount,
             "average_purchase_cost": average_cost,
-            "current_value": (
-                valuation["current_value"] if valuation else 0
-            ),
+            "current_value": current_value,
             "realized_profit_loss": transactions["realized_profit_loss"],
         }

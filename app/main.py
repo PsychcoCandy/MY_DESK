@@ -5,7 +5,7 @@ import sys
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QFrame,
     QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    QStackedWidget, QScrollArea
+    QStackedWidget, QScrollArea, QMessageBox
 )
 
 from PySide6.QtGui import QIcon, QPixmap, QPainter
@@ -16,6 +16,7 @@ from PySide6.QtCore import Qt, QPropertyAnimation, QEasingCurve, QSize
 from PySide6.QtGui import QIcon
 from app.modules.tuition.student_form import StudentForm
 from app.modules.tuition.bulk_fee_waiver import BulkFeeWaiver
+from app.database.backup_service import create_startup_backup
 from app.database.db import initialize_database
 from app.modules.tuition.batch_management import BatchManagement
 from app.modules.tuition.student_batch_assignment import StudentBatchAssignment
@@ -26,7 +27,16 @@ from app.modules.tuition.backup_screen import BackupScreen
 from pathlib import Path
 from app.modules.finance.finance_dashboard import FinanceDashboard
 from app.modules.settings.settings_page import SettingsPage
-from app.modules.settings.settings_service import get_setting
+from app.modules.settings.settings_service import (
+    get_setting,
+    save_setting,
+)
+from app.modules.tuition.payment_service import (
+    generate_monthly_dues,
+    generate_past_monthly_dues,
+    preview_missing_past_dues,
+    repair_payment_allocations,
+)
 
 
 
@@ -965,8 +975,6 @@ class MyDesk(QMainWindow):
 
         backup_button.clicked.connect(self.open_backup_screen)
 
-        backup_button.clicked.connect(self.open_backup_screen)
-
         backup_layout.addWidget(backup_title)
         backup_layout.addWidget(backup_subtitle)
         backup_layout.addWidget(backup_button)
@@ -1168,10 +1176,49 @@ class MyDesk(QMainWindow):
             self.settings_button
         )
 
+def run_startup_repairs():
+    """Run one-time data repairs at startup if not yet applied."""
+
+    if get_setting("payment_allocations_repaired", "false") != "true":
+        repair_payment_allocations()
+        save_setting("payment_allocations_repaired", "true")
+
+
+def generate_startup_monthly_dues(current_month=None):
+    """Create missing monthly dues on startup after confirming past months."""
+
+    preview = preview_missing_past_dues(current_month)
+
+    if preview["dues_count"] > 0:
+        due_word = "due" if preview["dues_count"] == 1 else "dues"
+        confirmation = QMessageBox.question(
+            None,
+            "Missing Past Monthly Dues",
+            (
+                f"There are {preview['dues_count']} missing monthly fee "
+                f"{due_word} from past months totaling "
+                f"₹{preview['total_amount']:,}.\n\n"
+                "Do you want to create these past dues now?\n"
+                "Existing dues will not be changed."
+            ),
+            QMessageBox.StandardButton.Yes
+            | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+
+        if confirmation == QMessageBox.StandardButton.Yes:
+            generate_past_monthly_dues(current_month)
+
+    generate_monthly_dues(current_month)
+
+
 if __name__ == "__main__":
+    create_startup_backup()
     initialize_database()
+    run_startup_repairs()
 
     app = QApplication(sys.argv)
+    generate_startup_monthly_dues()
 
     window = MyDesk()
     window.show()

@@ -1,4 +1,5 @@
 from app.database import db
+from app.modules.finance import account_service
 
 
 INCOME_CATEGORIES = [
@@ -79,6 +80,11 @@ def create_transaction(
 
         if not account["is_active"]:
             raise ValueError("Cannot use an inactive account.")
+
+        if transaction_type == "expense":
+            account_service.ensure_sufficient_balance(
+                connection, account_id, amount
+            )
 
         cursor = connection.execute(
             """
@@ -200,6 +206,27 @@ def update_transaction(
         if not account["is_active"]:
             raise ValueError("Cannot use an inactive account.")
 
+        existing = connection.execute(
+            """
+            SELECT account_id
+            FROM finance_transactions
+            WHERE id = ?
+            AND is_deleted = 0
+            """,
+            (transaction_id,),
+        ).fetchone()
+
+        if existing is None:
+            return False
+
+        affected_accounts = {existing["account_id"], account_id}
+        previous_balances = {
+            acct_id: account_service.get_account_balance(
+                acct_id, connection=connection
+            )
+            for acct_id in affected_accounts
+        }
+
         cursor = connection.execute(
             """
             UPDATE finance_transactions
@@ -223,6 +250,11 @@ def update_transaction(
                 transaction_id,
             ),
         )
+
+        if cursor.rowcount > 0:
+            account_service.ensure_non_negative_balances(
+                connection, affected_accounts, previous_balances
+            )
 
         return cursor.rowcount > 0
 

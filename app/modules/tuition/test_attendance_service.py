@@ -22,6 +22,7 @@ class AttendanceServiceTests(unittest.TestCase):
                     id INTEGER PRIMARY KEY,
                     name TEXT NOT NULL,
                     class_name TEXT,
+                    joining_date TEXT NOT NULL DEFAULT '2026-01-01',
                     is_active INTEGER DEFAULT 1
                 );
 
@@ -991,4 +992,34 @@ class AttendanceServiceTests(unittest.TestCase):
         self.assertEqual(report["cancelled_days"], 0)
         self.assertEqual(report["attendance_percentage"], 0)
         self.assertEqual(report["daily_details"], [])
+
+    def test_mark_attendance_rejects_future_date(self):
+        from datetime import date, timedelta
+
+        future_date = (date.today() + timedelta(days=1)).isoformat()
+
+        with self.assertRaises(ValueError):
+            attendance_service.mark_attendance(
+                1, future_date, "present"
+            )
+
+    def test_mark_attendance_rejects_date_before_joining_date(self):
+        with self._connection() as connection:
+            connection.execute(
+                """
+                INSERT INTO students (id, name, class_name, joining_date)
+                VALUES (2, 'New Student', 'Class 6', '2026-12-10')
+                """
+            )
+
+        with self.assertRaises(ValueError):
+            attendance_service.mark_attendance(
+                2, "2026-12-09", "present"
+            )
+
+        self.assertTrue(
+            attendance_service.mark_attendance(
+                2, "2026-12-10", "present"
+            )
+        )
 

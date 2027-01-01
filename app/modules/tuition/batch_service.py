@@ -42,7 +42,7 @@ def create_batch(name, working_days, description=None, start_date=None):
     with get_connection() as connection:
 
         existing = connection.execute(
-            "SELECT id FROM batches WHERE name = ?",
+            "SELECT id FROM batches WHERE LOWER(name) = LOWER(?)",
             (name,),
         ).fetchone()
 
@@ -280,7 +280,7 @@ def update_batch(
             """
             SELECT id
             FROM batches
-            WHERE name = ? AND id != ?
+            WHERE LOWER(name) = LOWER(?) AND id != ?
             """,
             (name, batch_id),
         ).fetchone()

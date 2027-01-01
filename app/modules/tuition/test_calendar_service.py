@@ -469,6 +469,61 @@ class CalendarServiceTests(unittest.TestCase):
                 batch_id=0
             )
 
+    def test_reject_identical_holiday_and_batch_cancellation(self):
+        calendar_service.create_class_cancellation(
+            cancellation_type="holiday",
+            start_date="2026-12-25",
+            end_date="2026-12-25",
+            reason="Christmas"
+        )
+
+        with self.assertRaises(ValueError):
+            calendar_service.create_class_cancellation(
+                cancellation_type="holiday",
+                start_date="2026-12-25",
+                end_date="2026-12-25",
+                reason="Duplicate Christmas"
+            )
+
+        # Same dates with a different cancellation type are allowed.
+        calendar_service.create_class_cancellation(
+            cancellation_type="teacher_leave",
+            start_date="2026-12-25",
+            end_date="2026-12-25",
+            reason="Leave"
+        )
+
+        with self._connection() as connection:
+            connection.execute(
+                "INSERT INTO batches (id, name) VALUES (2, 'Evening Batch')"
+            )
+
+        calendar_service.create_class_cancellation(
+            cancellation_type="batch_cancelled",
+            start_date="2026-12-26",
+            end_date="2026-12-26",
+            batch_id=1,
+            reason="Batch 1 off"
+        )
+
+        with self.assertRaises(ValueError):
+            calendar_service.create_class_cancellation(
+                cancellation_type="batch_cancelled",
+                start_date="2026-12-26",
+                end_date="2026-12-26",
+                batch_id=1,
+                reason="Batch 1 off again"
+            )
+
+        # Same dates for a different batch are allowed.
+        calendar_service.create_class_cancellation(
+            cancellation_type="batch_cancelled",
+            start_date="2026-12-26",
+            end_date="2026-12-26",
+            batch_id=2,
+            reason="Batch 2 off"
+        )
+
     def tearDown(self):
         self.connection_patch.stop()
         self.temp_dir.cleanup()

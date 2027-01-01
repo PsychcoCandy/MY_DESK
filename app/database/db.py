@@ -14,6 +14,7 @@ else:
     DATA_DIR = PROJECT_ROOT / "data"
 
 DATABASE_PATH = DATA_DIR / "my_desk.db"
+CURRENT_SCHEMA_VERSION = 8
 
 
 @contextmanager

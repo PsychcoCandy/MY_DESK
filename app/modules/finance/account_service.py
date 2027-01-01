@@ -107,88 +107,132 @@ def set_account_active(account_id, is_active):
 
         return cursor.rowcount > 0
 
-def get_account_balance(account_id):
+def _calculate_account_balance(connection, account_id):
+    """Calculate an account balance using an existing database connection."""
+
+    account = connection.execute(
+        """
+        SELECT opening_balance
+        FROM finance_accounts
+        WHERE id = ?
+        """,
+        (account_id,),
+    ).fetchone()
+
+    if account is None:
+        return None
+
+    balance = account["opening_balance"]
+
+    transaction_totals = connection.execute(
+        """
+        SELECT
+            COALESCE(
+                SUM(
+                    CASE
+                        WHEN transaction_type = 'income'
+                            THEN amount
+                        WHEN transaction_type = 'expense'
+                            THEN -amount
+                        ELSE 0
+                    END
+                ),
+                0
+            ) AS total
+        FROM finance_transactions
+        WHERE account_id = ?
+            AND is_deleted = 0
+        """,
+        (account_id,),
+    ).fetchone()
+
+    transfer_totals = connection.execute(
+        """
+        SELECT
+            COALESCE(SUM(
+                CASE
+                    WHEN to_account_id = ? THEN amount
+                    WHEN from_account_id = ? THEN -amount
+                    ELSE 0
+                END
+            ), 0) AS total
+        FROM finance_account_transfers
+        WHERE (
+            to_account_id = ?
+            OR from_account_id = ?
+        )
+            AND is_deleted = 0
+        """,
+        (account_id, account_id, account_id, account_id),
+    ).fetchone()
+
+    investment_totals = connection.execute(
+        """
+        SELECT
+            COALESCE(SUM(
+                CASE
+                    WHEN transaction_type = 'sale' THEN amount
+                    WHEN transaction_type = 'purchase' THEN -amount
+                    ELSE 0
+                END
+            ), 0) AS total
+        FROM finance_investment_transactions
+        WHERE account_id = ?
+            AND is_deleted = 0
+        """,
+        (account_id,),
+    ).fetchone()
+
+    balance += transaction_totals["total"]
+    balance += transfer_totals["total"]
+    balance += investment_totals["total"]
+
+    return balance
+
+
+def get_account_balance(account_id, connection=None):
     """Calculate the current balance of a financial account."""
 
-    with db.get_connection() as connection:
-        account = connection.execute(
-            """
-            SELECT opening_balance
-            FROM finance_accounts
-            WHERE id = ?
-            """,
-            (account_id,),
-        ).fetchone()
+    if connection is not None:
+        return _calculate_account_balance(connection, account_id)
 
-        if account is None:
-            return None
+    with db.get_connection() as new_connection:
+        return _calculate_account_balance(new_connection, account_id)
 
-        balance = account["opening_balance"]
 
-        transaction_totals = connection.execute(
-            """
-            SELECT
-                COALESCE(
-                    SUM(
-                        CASE
-                            WHEN transaction_type = 'income'
-                                THEN amount
-                            WHEN transaction_type = 'expense'
-                                THEN -amount
-                            ELSE 0
-                        END
-                    ),
-                    0
-                ) AS total
-            FROM finance_transactions
-            WHERE account_id = ?
-                AND is_deleted = 0
-            """,
-            (account_id,),
-        ).fetchone()
+def ensure_sufficient_balance(connection, account_id, amount):
+    """Raise ValueError if spending amount would make the account balance negative."""
 
-        transfer_totals = connection.execute(
-            """
-            SELECT
-                COALESCE(SUM(
-                    CASE
-                        WHEN to_account_id = ? THEN amount
-                        WHEN from_account_id = ? THEN -amount
-                        ELSE 0
-                    END
-                ), 0) AS total
-            FROM finance_account_transfers
-            WHERE (
-                to_account_id = ?
-                OR from_account_id = ?
+    balance = _calculate_account_balance(connection, account_id)
+    if balance is not None and amount > balance:
+        raise ValueError(
+            f"Insufficient account balance (available: ₹{balance:,})."
+        )
+
+
+def ensure_non_negative_balances(
+    connection,
+    account_ids,
+    previous_balances=None,
+):
+    """Raise ValueError if an update makes or worsens a negative account balance."""
+
+    for account_id in dict.fromkeys(account_ids):
+        balance = _calculate_account_balance(connection, account_id)
+        if balance is None:
+            continue
+
+        previous = (
+            previous_balances.get(account_id, balance)
+            if previous_balances is not None
+            else 0
+        )
+
+        if balance < 0 and (previous_balances is None or balance < previous):
+            raise ValueError(
+                "Insufficient account balance: this update would make "
+                "the account balance negative."
             )
-                AND is_deleted = 0
-            """,
-            (account_id, account_id, account_id, account_id),
-        ).fetchone()
-
-        investment_totals = connection.execute(
-            """
-            SELECT
-                COALESCE(SUM(
-                    CASE
-                        WHEN transaction_type = 'sale' THEN amount
-                        WHEN transaction_type = 'purchase' THEN -amount
-                        ELSE 0
-                    END
-                ), 0) AS total
-            FROM finance_investment_transactions
-            WHERE account_id = ?
-                AND is_deleted = 0
-            """,
-            (account_id,),
-        ).fetchone()
-
-        balance += transaction_totals["total"]
-        balance += transfer_totals["total"]
-        balance += investment_totals["total"]
-
-        return balance
 
 def get_total_available_balance():
     """Calculate the combined balance of all financial accounts."""

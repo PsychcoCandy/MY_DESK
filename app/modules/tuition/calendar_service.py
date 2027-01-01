@@ -86,6 +86,32 @@ def create_class_cancellation(
             if batch is None:
                 raise ValueError("Batch does not exist.")
 
+        existing = connection.execute(
+            """
+            SELECT id
+            FROM class_cancellations
+            WHERE cancellation_type = ?
+              AND start_date = ?
+              AND end_date = ?
+              AND (
+                  (batch_id IS NULL AND ? IS NULL)
+                  OR batch_id = ?
+              )
+            """,
+            (
+                cancellation_type,
+                start_date,
+                end_date,
+                batch_id,
+                batch_id,
+            ),
+        ).fetchone()
+
+        if existing:
+            raise ValueError(
+                "An identical holiday or cancellation already exists."
+            )
+
         cursor = connection.execute(
             """
             INSERT INTO class_cancellations (

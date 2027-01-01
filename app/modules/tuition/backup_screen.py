@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
 )
 
+from app.database import db
 from app.database.backup_service import (
     create_backup,
     restore_backup,
@@ -77,8 +78,22 @@ class BackupScreen(QDialog):
         )
         subtitle.setWordWrap(True)
 
+        backup_dir = db.DATA_DIR / "backups"
+        self.backup_folder_label = QLabel(
+            f"Backup folder: {backup_dir}"
+        )
+        self.backup_folder_label.setWordWrap(True)
+        self.backup_folder_label.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+        )
+        self.backup_folder_label.setStyleSheet("""
+            color: #94A3B8;
+            font-size: 12px;
+        """)
+
         layout.addWidget(title)
         layout.addWidget(subtitle)
+        layout.addWidget(self.backup_folder_label)
         backup_label = QLabel("Available Backups")
         backup_label.setStyleSheet("""
             font-size: 16px;
@@ -185,9 +200,7 @@ class BackupScreen(QDialog):
         return box
 
     def load_backups(self):
-        from app.database.db import DATA_DIR
-
-        backup_dir = DATA_DIR / "backups"
+        backup_dir = db.DATA_DIR / "backups"
         backup_dir.mkdir(parents=True, exist_ok=True)
 
         self.backup_list.clear()

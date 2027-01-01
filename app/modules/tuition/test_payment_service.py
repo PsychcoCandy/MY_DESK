@@ -7,15 +7,20 @@ from pathlib import Path
 from contextlib import contextmanager
 from unittest.mock import patch
 
+from app.database import db
+from app import main as app_main
 from app.modules.tuition import payment_service
 from app.modules.tuition.payment_service import (
     generate_monthly_dues,
+    generate_past_monthly_dues,
     get_payment_dashboard_data,
     record_payment,
     record_payment,
+    repair_payment_allocations,
     get_student_fee_summary,
     list_student_fee_summaries,
     waive_monthly_fees,
+    preview_missing_past_dues,
     preview_monthly_fee_waiver,
     list_student_payment_history
 )
@@ -1101,3 +1106,429 @@ class MonthlyDuesTests(unittest.TestCase):
         self.assertEqual(summaries[0]["total_dues"], 800)
         self.assertEqual(summaries[0]["outstanding"], 800)
         self.assertEqual(summaries[0]["status"], "Unpaid")
+
+    def test_payment_before_due_generation_marks_student_paid(self):
+        student_id = self.add_student(
+            "Rahul", "2026-12-01", 500, "2026-12"
+        )
+
+        record_payment(
+            student_id, 500,
+            payment_date="2026-12-01"
+        )
+
+        generated = generate_monthly_dues("2026-12")
+        self.assertEqual(generated, 1)
+
+        summary = get_student_fee_summary(student_id)
+
+        self.assertEqual(summary["total_dues"], 500)
+        self.assertEqual(summary["total_received"], 500)
+        self.assertEqual(summary["total_allocated"], 500)
+        self.assertEqual(summary["outstanding"], 0)
+        self.assertEqual(summary["advance_balance"], 0)
+        self.assertEqual(summary["status"], "Paid")
+
+    def test_partial_payment_before_due_generation_applies_to_generated_due(self):
+        student_id = self.add_student(
+            "Priya", "2026-12-01", 500, "2026-12"
+        )
+
+        record_payment(
+            student_id, 300,
+            payment_date="2026-12-01"
+        )
+
+        summaries = get_payment_dashboard_data("2026-12")
+
+        self.assertEqual(len(summaries), 1)
+        self.assertEqual(summaries[0]["total_dues"], 500)
+        self.assertEqual(summaries[0]["total_received"], 300)
+        self.assertEqual(summaries[0]["total_allocated"], 300)
+        self.assertEqual(summaries[0]["outstanding"], 200)
+        self.assertEqual(summaries[0]["advance_balance"], 0)
+        self.assertEqual(summaries[0]["status"], "Partial")
+
+    def test_repair_payment_allocations_fixes_existing_unallocated_payments(self):
+        active_id = self.add_student(
+            "Rahul", "2026-12-01", 500, "2026-12"
+        )
+        inactive_id = self.add_student(
+            "Priya", "2026-12-01", 800, "2026-12",
+            is_active=0
+        )
+
+        # Record payments before dues exist, then insert dues directly
+        # to simulate pre-fix database records with missing allocations.
+        record_payment(active_id, 500, payment_date="2026-12-01")
+        record_payment(inactive_id, 300, payment_date="2026-12-01")
+
+        self.create_due(active_id, "2026-12", 500)
+        self.create_due(inactive_id, "2026-12", 800)
+
+        before_active = get_student_fee_summary(active_id)
+        before_inactive = get_student_fee_summary(inactive_id)
+
+        self.assertEqual(before_active["outstanding"], 500)
+        self.assertEqual(before_active["advance_balance"], 500)
+        self.assertEqual(before_active["status"], "Unpaid")
+        self.assertEqual(before_inactive["outstanding"], 800)
+        self.assertEqual(before_inactive["advance_balance"], 300)
+        self.assertEqual(before_inactive["status"], "Unpaid")
+
+        repaired_count = repair_payment_allocations()
+        self.assertEqual(repaired_count, 2)
+
+        after_active = get_student_fee_summary(active_id)
+        after_inactive = get_student_fee_summary(inactive_id)
+
+        self.assertEqual(after_active["outstanding"], 0)
+        self.assertEqual(after_active["advance_balance"], 0)
+        self.assertEqual(after_active["total_allocated"], 500)
+        self.assertEqual(after_active["status"], "Paid")
+
+        self.assertEqual(after_inactive["outstanding"], 500)
+        self.assertEqual(after_inactive["advance_balance"], 0)
+        self.assertEqual(after_inactive["total_allocated"], 300)
+        self.assertEqual(after_inactive["status"], "Partial")
+
+    def test_past_dues_for_student_joined_three_months_ago(self):
+        student_id = self.add_student(
+            "Rahul", "2026-10-15", 500, "2026-10"
+        )
+
+        preview = preview_missing_past_dues("2027-01")
+        self.assertEqual(preview["dues_count"], 3)
+        self.assertEqual(preview["total_amount"], 1500)
+
+        created = generate_past_monthly_dues("2027-01")
+        self.assertEqual(created, 3)
+
+        with self._connection() as connection:
+            rows = connection.execute(
+                """
+                SELECT fee_month, amount_due
+                FROM tuition_fee_dues
+                WHERE student_id = ?
+                ORDER BY fee_month
+                """,
+                (student_id,)
+            ).fetchall()
+
+        self.assertEqual(
+            [(row["fee_month"], row["amount_due"]) for row in rows],
+            [
+                ("2026-10", 500),
+                ("2026-11", 500),
+                ("2026-12", 500),
+            ]
+        )
+
+    def test_past_dues_skip_and_preserve_month_that_already_has_due(self):
+        student_id = self.add_student(
+            "Priya", "2026-10-01", 500, "2026-10"
+        )
+        self.create_due(student_id, "2026-11", 400)
+
+        preview = preview_missing_past_dues("2027-01")
+        self.assertEqual(preview["dues_count"], 2)
+        self.assertEqual(preview["total_amount"], 1000)
+
+        created = generate_past_monthly_dues("2027-01")
+        self.assertEqual(created, 2)
+
+        with self._connection() as connection:
+            rows = connection.execute(
+                """
+                SELECT fee_month, amount_due
+                FROM tuition_fee_dues
+                WHERE student_id = ?
+                ORDER BY fee_month
+                """,
+                (student_id,)
+            ).fetchall()
+
+        self.assertEqual(
+            [(row["fee_month"], row["amount_due"]) for row in rows],
+            [
+                ("2026-10", 500),
+                ("2026-11", 400),
+                ("2026-12", 500),
+            ]
+        )
+
+    def test_past_dues_skip_inactive_student(self):
+        self.add_student(
+            "Bob", "2026-10-01", 800, "2026-10",
+            is_active=0
+        )
+
+        preview = preview_missing_past_dues("2027-01")
+        self.assertEqual(preview["dues_count"], 0)
+        self.assertEqual(preview["total_amount"], 0)
+
+        created = generate_past_monthly_dues("2027-01")
+        self.assertEqual(created, 0)
+
+        with self._connection() as connection:
+            due_count = connection.execute(
+                "SELECT COUNT(*) FROM tuition_fee_dues"
+            ).fetchone()[0]
+
+        self.assertEqual(due_count, 0)
+
+
+class StartupRepairTests(unittest.TestCase):
+
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.temp_path = Path(self.temp_dir.name)
+        self.db_path = self.temp_path / "test_my_desk.db"
+
+        self.data_dir_patch = patch.object(
+            db, "DATA_DIR", self.temp_path
+        )
+        self.db_path_patch = patch.object(
+            db, "DATABASE_PATH", self.db_path
+        )
+        self.data_dir_patch.start()
+        self.db_path_patch.start()
+
+        db.initialize_database()
+
+    def tearDown(self):
+        self.db_path_patch.stop()
+        self.data_dir_patch.stop()
+        self.temp_dir.cleanup()
+
+    def test_run_startup_repairs_fixes_existing_records_once(self):
+        with db.get_connection() as connection:
+            cursor = connection.execute(
+                """
+                INSERT INTO students (
+                    name, joining_date, monthly_fee, is_active
+                )
+                VALUES (?, ?, ?, ?)
+                """,
+                ("Rahul", "2026-12-01", 500, 1)
+            )
+            student_id = cursor.lastrowid
+
+            connection.execute(
+                """
+                INSERT INTO student_fee_history (
+                    student_id, monthly_fee, effective_from
+                )
+                VALUES (?, ?, ?)
+                """,
+                (student_id, 500, "2026-12")
+            )
+
+        record_payment(student_id, 500, payment_date="2026-12-01")
+
+        with db.get_connection() as connection:
+            connection.execute(
+                """
+                INSERT INTO tuition_fee_dues (
+                    student_id, fee_month, amount_due
+                )
+                VALUES (?, ?, ?)
+                """,
+                (student_id, "2026-12", 500)
+            )
+
+        before = get_student_fee_summary(student_id)
+        self.assertEqual(before["outstanding"], 500)
+        self.assertEqual(before["advance_balance"], 500)
+        self.assertEqual(before["status"], "Unpaid")
+
+        with patch.object(
+            app_main,
+            "repair_payment_allocations",
+            wraps=app_main.repair_payment_allocations
+        ) as repair_spy:
+            app_main.run_startup_repairs()
+            self.assertEqual(repair_spy.call_count, 1)
+
+            after = get_student_fee_summary(student_id)
+            self.assertEqual(after["outstanding"], 0)
+            self.assertEqual(after["advance_balance"], 0)
+            self.assertEqual(after["status"], "Paid")
+
+            app_main.run_startup_repairs()
+            self.assertEqual(repair_spy.call_count, 1)
+
+
+class StartupMonthlyDuesTests(unittest.TestCase):
+
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.temp_path = Path(self.temp_dir.name)
+        self.db_path = self.temp_path / "test_my_desk.db"
+
+        self.data_dir_patch = patch.object(
+            db, "DATA_DIR", self.temp_path
+        )
+        self.db_path_patch = patch.object(
+            db, "DATABASE_PATH", self.db_path
+        )
+        self.data_dir_patch.start()
+        self.db_path_patch.start()
+
+        db.initialize_database()
+
+    def tearDown(self):
+        self.db_path_patch.stop()
+        self.data_dir_patch.stop()
+        self.temp_dir.cleanup()
+
+    def add_student(
+        self, name, joining_date, monthly_fee, effective_from, is_active=1
+    ):
+        with db.get_connection() as connection:
+            cursor = connection.execute(
+                """
+                INSERT INTO students (
+                    name, joining_date, monthly_fee, is_active
+                )
+                VALUES (?, ?, ?, ?)
+                """,
+                (name, joining_date, monthly_fee, is_active)
+            )
+            student_id = cursor.lastrowid
+
+            connection.execute(
+                """
+                INSERT INTO student_fee_history (
+                    student_id, monthly_fee, effective_from
+                )
+                VALUES (?, ?, ?)
+                """,
+                (student_id, monthly_fee, effective_from)
+            )
+
+        return student_id
+
+    def test_startup_creates_missing_past_and_current_dues_when_confirmed(self):
+        active_id = self.add_student(
+            "Rahul", "2026-10-15", 500, "2026-10"
+        )
+        inactive_id = self.add_student(
+            "Bob", "2026-10-01", 800, "2026-10",
+            is_active=0
+        )
+
+        with db.get_connection() as connection:
+            connection.execute(
+                """
+                INSERT INTO tuition_fee_dues (
+                    student_id, fee_month, amount_due
+                )
+                VALUES (?, ?, ?)
+                """,
+                (active_id, "2026-11", 400)
+            )
+
+        with patch.object(
+            app_main.QMessageBox,
+            "question",
+            return_value=app_main.QMessageBox.StandardButton.Yes
+        ) as mock_question:
+            app_main.generate_startup_monthly_dues(current_month="2027-01")
+
+        mock_question.assert_called_once()
+        dialog_message = mock_question.call_args[0][2]
+        self.assertIn("2", dialog_message)
+        self.assertIn("1,000", dialog_message)
+
+        with db.get_connection() as connection:
+            active_dues = connection.execute(
+                """
+                SELECT fee_month, amount_due
+                FROM tuition_fee_dues
+                WHERE student_id = ?
+                ORDER BY fee_month
+                """,
+                (active_id,)
+            ).fetchall()
+
+            inactive_dues = connection.execute(
+                """
+                SELECT COUNT(*)
+                FROM tuition_fee_dues
+                WHERE student_id = ?
+                """,
+                (inactive_id,)
+            ).fetchone()[0]
+
+        self.assertEqual(
+            [(row["fee_month"], row["amount_due"]) for row in active_dues],
+            [
+                ("2026-10", 500),
+                ("2026-11", 400),
+                ("2026-12", 500),
+                ("2027-01", 500),
+            ]
+        )
+        self.assertEqual(inactive_dues, 0)
+
+    def test_startup_skips_past_dues_when_user_clicks_no(self):
+        student_id = self.add_student(
+            "Rahul", "2026-10-15", 500, "2026-10"
+        )
+
+        with patch.object(
+            app_main.QMessageBox,
+            "question",
+            return_value=app_main.QMessageBox.StandardButton.No
+        ) as mock_question:
+            app_main.generate_startup_monthly_dues(current_month="2027-01")
+
+        mock_question.assert_called_once()
+        dialog_message = mock_question.call_args[0][2]
+        self.assertIn("3", dialog_message)
+        self.assertIn("1,500", dialog_message)
+
+        with db.get_connection() as connection:
+            rows = connection.execute(
+                """
+                SELECT fee_month, amount_due
+                FROM tuition_fee_dues
+                WHERE student_id = ?
+                ORDER BY fee_month
+                """,
+                (student_id,)
+            ).fetchall()
+
+        self.assertEqual(
+            [(row["fee_month"], row["amount_due"]) for row in rows],
+            [("2027-01", 500)]
+        )
+
+    def test_startup_does_not_prompt_when_no_past_dues_are_missing(self):
+        student_id = self.add_student(
+            "Alice", "2027-01-01", 600, "2027-01"
+        )
+
+        with patch.object(
+            app_main.QMessageBox,
+            "question"
+        ) as mock_question:
+            app_main.generate_startup_monthly_dues(current_month="2027-01")
+
+        mock_question.assert_not_called()
+
+        with db.get_connection() as connection:
+            rows = connection.execute(
+                """
+                SELECT fee_month, amount_due
+                FROM tuition_fee_dues
+                WHERE student_id = ?
+                """,
+                (student_id,)
+            ).fetchall()
+
+        self.assertEqual(
+            [(row["fee_month"], row["amount_due"]) for row in rows],
+            [("2027-01", 600)]
+        )

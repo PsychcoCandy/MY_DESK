@@ -1,0 +1,5 @@
+# MY_DESK development and packaging dependencies
+-r requirements.txt
+
+# Windows executable build
+PyInstaller==6.22.3

@@ -2663,6 +2663,20 @@ def test_get_investment_summary_uses_latest_valuation(
         "stocks",
         "Reliance",
     )
+    account_id = account_service.create_account(
+        "Bank",
+        "bank",
+        100000,
+    )
+
+    investment_service.create_investment_transaction(
+        investment_id,
+        account_id,
+        "purchase",
+        10,
+        12000,
+        "2026-12-19",
+    )
 
     investment_service.create_investment_valuation(
         investment_id,
@@ -2688,6 +2702,20 @@ def test_get_investment_summary_uses_latest_valuation_date(
     investment_id = investment_service.create_investment(
         "stocks",
         "Reliance",
+    )
+    account_id = account_service.create_account(
+        "Bank",
+        "bank",
+        100000,
+    )
+
+    investment_service.create_investment_transaction(
+        investment_id,
+        account_id,
+        "purchase",
+        10,
+        12000,
+        "2026-12-19",
     )
 
     investment_service.create_investment_valuation(
@@ -3463,3 +3491,314 @@ def test_update_purchase_rejects_moving_purchase_that_leaves_original_negative(
             10000,
             "2026-12-20",
         )
+
+def test_get_investment_summary_buy_only_uses_cost_when_no_valuation(
+    finance_database,
+):
+    investment_id = investment_service.create_investment(
+        "stocks",
+        "Reliance",
+    )
+    account_id = account_service.create_account(
+        "Bank",
+        "bank",
+        100000,
+    )
+
+    investment_service.create_investment_transaction(
+        investment_id,
+        account_id,
+        "purchase",
+        10,
+        10000,
+        "2026-12-20",
+    )
+
+    summary = investment_service.get_investment_summary(
+        investment_id,
+    )
+
+    assert summary["remaining_quantity"] == 10
+    assert summary["average_purchase_cost"] == 1000
+    assert summary["current_value"] == 10000
+
+def test_get_investment_summary_buy_then_full_sale_is_zero(
+    finance_database,
+):
+    investment_id = investment_service.create_investment(
+        "stocks",
+        "Reliance",
+    )
+    account_id = account_service.create_account(
+        "Bank",
+        "bank",
+        100000,
+    )
+
+    investment_service.create_investment_transaction(
+        investment_id,
+        account_id,
+        "purchase",
+        10,
+        10000,
+        "2026-12-20",
+    )
+
+    investment_service.create_investment_valuation(
+        investment_id,
+        15000,
+        "2026-12-21",
+    )
+
+    investment_service.create_investment_transaction(
+        investment_id,
+        account_id,
+        "sale",
+        10,
+        15000,
+        "2026-12-22",
+        realized_profit_loss=5000,
+    )
+
+    summary = investment_service.get_investment_summary(
+        investment_id,
+    )
+
+    assert summary["remaining_quantity"] == 0
+    assert summary["current_value"] == 0
+
+def test_get_investment_summary_buy_then_partial_sale_without_valuation(
+    finance_database,
+):
+    investment_id = investment_service.create_investment(
+        "stocks",
+        "Reliance",
+    )
+    account_id = account_service.create_account(
+        "Bank",
+        "bank",
+        100000,
+    )
+
+    investment_service.create_investment_transaction(
+        investment_id,
+        account_id,
+        "purchase",
+        10,
+        10000,
+        "2026-12-20",
+    )
+
+    investment_service.create_investment_transaction(
+        investment_id,
+        account_id,
+        "sale",
+        4,
+        4500,
+        "2026-12-21",
+        realized_profit_loss=500,
+    )
+
+    summary = investment_service.get_investment_summary(
+        investment_id,
+    )
+
+    assert summary["remaining_quantity"] == 6
+    assert summary["average_purchase_cost"] == 1000
+    assert summary["current_value"] == 6000
+
+def test_get_investment_summary_buy_then_partial_sale_after_valuation(
+    finance_database,
+):
+    investment_id = investment_service.create_investment(
+        "stocks",
+        "Reliance",
+    )
+    account_id = account_service.create_account(
+        "Bank",
+        "bank",
+        100000,
+    )
+
+    investment_service.create_investment_transaction(
+        investment_id,
+        account_id,
+        "purchase",
+        10,
+        10000,
+        "2026-12-20",
+    )
+
+    investment_service.create_investment_valuation(
+        investment_id,
+        15000,
+        "2026-12-21",
+    )
+
+    investment_service.create_investment_transaction(
+        investment_id,
+        account_id,
+        "sale",
+        4,
+        6000,
+        "2026-12-22",
+        realized_profit_loss=2000,
+    )
+
+    summary = investment_service.get_investment_summary(
+        investment_id,
+    )
+
+    assert summary["remaining_quantity"] == 6
+    assert summary["current_value"] == 9000
+
+def test_get_investment_summary_uses_valuation_when_entered(
+    finance_database,
+):
+    investment_id = investment_service.create_investment(
+        "stocks",
+        "Reliance",
+    )
+    account_id = account_service.create_account(
+        "Bank",
+        "bank",
+        100000,
+    )
+
+    investment_service.create_investment_transaction(
+        investment_id,
+        account_id,
+        "purchase",
+        10,
+        10000,
+        "2026-12-20",
+    )
+
+    investment_service.create_investment_valuation(
+        investment_id,
+        14000,
+        "2026-12-21",
+    )
+
+    summary = investment_service.get_investment_summary(
+        investment_id,
+    )
+
+    assert summary["remaining_quantity"] == 10
+    assert summary["current_value"] == 14000
+
+def test_create_investment_purchase_rejects_amount_exceeding_balance(
+    finance_database,
+):
+    investment_id = investment_service.create_investment(
+        "stocks",
+        "Reliance",
+    )
+    account_id = account_service.create_account(
+        "Bank",
+        "bank",
+        10000,
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="Insufficient account balance",
+    ):
+        investment_service.create_investment_transaction(
+            investment_id,
+            account_id,
+            "purchase",
+            10,
+            15000,
+            "2026-12-20",
+        )
+
+    assert account_service.get_account_balance(account_id) == 10000
+    assert investment_service.get_investment_transactions(investment_id) == []
+
+def test_update_investment_purchase_allows_editing_without_double_counting(
+    finance_database,
+):
+    investment_id = investment_service.create_investment(
+        "stocks",
+        "Reliance",
+    )
+    account_id = account_service.create_account(
+        "Bank",
+        "bank",
+        10000,
+    )
+
+    transaction_id = investment_service.create_investment_transaction(
+        investment_id,
+        account_id,
+        "purchase",
+        10,
+        4000,
+        "2026-12-20",
+    )
+
+    updated = investment_service.update_investment_transaction(
+        transaction_id,
+        investment_id,
+        account_id,
+        "purchase",
+        10,
+        8000,
+        "2026-12-20",
+    )
+
+    assert updated is True
+    assert account_service.get_account_balance(account_id) == 2000
+
+def test_update_investment_purchase_rejects_change_making_balance_negative(
+    finance_database,
+):
+    investment_id = investment_service.create_investment(
+        "stocks",
+        "Reliance",
+    )
+    bank_id = account_service.create_account("Bank", "bank", 10000)
+    cash_id = account_service.create_account("Cash", "cash", 2000)
+
+    transaction_id = investment_service.create_investment_transaction(
+        investment_id,
+        bank_id,
+        "purchase",
+        10,
+        4000,
+        "2026-12-20",
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="Insufficient account balance",
+    ):
+        investment_service.update_investment_transaction(
+            transaction_id,
+            investment_id,
+            bank_id,
+            "purchase",
+            10,
+            12000,
+            "2026-12-20",
+        )
+
+    assert account_service.get_account_balance(bank_id) == 6000
+
+    with pytest.raises(
+        ValueError,
+        match="Insufficient account balance",
+    ):
+        investment_service.update_investment_transaction(
+            transaction_id,
+            investment_id,
+            cash_id,
+            "purchase",
+            10,
+            4000,
+            "2026-12-20",
+        )
+
+    assert account_service.get_account_balance(bank_id) == 6000
+    assert account_service.get_account_balance(cash_id) == 2000

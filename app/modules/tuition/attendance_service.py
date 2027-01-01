@@ -370,6 +370,9 @@ def mark_attendance(student_id, attendance_date, status, notes=None):
 
     attendance_date = validate_attendance_date(attendance_date)
 
+    if attendance_date > date.today().isoformat():
+        raise ValueError("Attendance date cannot be in the future.")
+
     if not isinstance(status, str) or status not in VALID_ATTENDANCE_STATUSES:
         raise ValueError(
             "Status must be present, absent, or leave."
@@ -383,17 +386,43 @@ def mark_attendance(student_id, attendance_date, status, notes=None):
 
     with get_connection() as connection:
 
-        student = connection.execute(
-            """
-            SELECT id
-            FROM students
-            WHERE id = ?
-            """,
-            (student_id,),
-        ).fetchone()
+        student_columns = {
+            row["name"]
+            for row in connection.execute(
+                "PRAGMA table_info(students)"
+            ).fetchall()
+        }
+
+        if "joining_date" in student_columns:
+            student = connection.execute(
+                """
+                SELECT id, joining_date
+                FROM students
+                WHERE id = ?
+                """,
+                (student_id,),
+            ).fetchone()
+        else:
+            student = connection.execute(
+                """
+                SELECT id
+                FROM students
+                WHERE id = ?
+                """,
+                (student_id,),
+            ).fetchone()
 
         if student is None:
             raise ValueError("Student not found.")
+
+        if (
+            "joining_date" in student.keys()
+            and student["joining_date"]
+            and attendance_date < student["joining_date"]
+        ):
+            raise ValueError(
+                "Attendance date cannot be before the student's joining date."
+            )
 
         connection.execute(
             """

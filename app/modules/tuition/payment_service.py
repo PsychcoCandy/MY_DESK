@@ -58,6 +58,10 @@ def _generate_monthly_dues(connection, fee_month):
         )
 
         if cursor.rowcount == 1:
+            _reallocate_student_payments(
+                connection,
+                student["id"]
+            )
             generated_count += 1
 
     return generated_count
@@ -79,6 +83,144 @@ def generate_monthly_dues(fee_month=None):
 
     with get_connection() as connection:
         return _generate_monthly_dues(connection, fee_month)
+
+
+def _normalize_fee_month(fee_month=None):
+    """Validate and return a YYYY-MM string, defaulting to the current month."""
+
+    if fee_month is None:
+        fee_month = date.today().strftime("%Y-%m")
+
+    try:
+        parsed_month = date.fromisoformat(f"{fee_month}-01")
+    except (ValueError, TypeError):
+        raise ValueError("Fee month must use YYYY-MM format.")
+
+    if parsed_month.strftime("%Y-%m") != fee_month:
+        raise ValueError("Fee month must use YYYY-MM format.")
+
+    return fee_month
+
+
+def _previous_month(fee_month):
+    """Return the YYYY-MM string immediately before fee_month."""
+
+    year, month = map(int, fee_month.split("-"))
+    if month == 1:
+        return f"{year - 1:04d}-12"
+    return f"{year:04d}-{month - 1:02d}"
+
+
+def _iter_months(start_month, end_month):
+    """Yield YYYY-MM strings from start_month through end_month inclusive."""
+
+    year, month = map(int, start_month.split("-"))
+    end_year, end_month_num = map(int, end_month.split("-"))
+
+    while (year, month) <= (end_year, end_month_num):
+        yield f"{year:04d}-{month:02d}"
+        month += 1
+        if month > 12:
+            month = 1
+            year += 1
+
+
+def _get_past_months_to_check(connection, current_month):
+    """Return past YYYY-MM months from the earliest active joining month."""
+
+    last_past_month = _previous_month(current_month)
+
+    earliest_row = connection.execute(
+        """
+        SELECT MIN(joining_date) AS earliest_joining_date
+        FROM students
+        WHERE is_active = 1
+        """
+    ).fetchone()
+
+    if (
+        earliest_row is None
+        or earliest_row["earliest_joining_date"] is None
+    ):
+        return []
+
+    earliest_month = earliest_row["earliest_joining_date"][:7]
+    return list(_iter_months(earliest_month, last_past_month))
+
+
+def preview_missing_past_dues(current_month=None):
+    """
+    Count missing monthly dues and total fee amount for active students
+    from their joining month up to the month before current_month.
+    """
+
+    current_month = _normalize_fee_month(current_month)
+    dues_count = 0
+    total_amount = 0
+
+    with get_connection() as connection:
+        for fee_month in _get_past_months_to_check(
+            connection, current_month
+        ):
+            last_day = calendar.monthrange(
+                int(fee_month[:4]),
+                int(fee_month[5:7])
+            )[1]
+            month_end = f"{fee_month}-{last_day:02d}"
+
+            rows = connection.execute(
+                """
+                SELECT
+                    (
+                        SELECT student_fee_history.monthly_fee
+                        FROM student_fee_history
+                        WHERE student_fee_history.student_id = students.id
+                          AND student_fee_history.effective_from <= ?
+                        ORDER BY student_fee_history.effective_from DESC
+                        LIMIT 1
+                    ) AS applicable_fee
+                FROM students
+                LEFT JOIN tuition_fee_dues
+                    ON tuition_fee_dues.student_id = students.id
+                   AND tuition_fee_dues.fee_month = ?
+                WHERE students.is_active = 1
+                  AND students.joining_date <= ?
+                  AND tuition_fee_dues.id IS NULL
+                """,
+                (fee_month, fee_month, month_end)
+            ).fetchall()
+
+            for row in rows:
+                if row["applicable_fee"] is None:
+                    continue
+                dues_count += 1
+                total_amount += row["applicable_fee"]
+
+    return {
+        "dues_count": dues_count,
+        "total_amount": total_amount,
+    }
+
+
+def generate_past_monthly_dues(current_month=None):
+    """
+    Generate missing monthly dues for active students from their
+    joining month up to the month before current_month.
+    """
+
+    current_month = _normalize_fee_month(current_month)
+    generated_count = 0
+
+    with get_connection() as connection:
+        for fee_month in _get_past_months_to_check(
+            connection, current_month
+        ):
+            generated_count += _generate_monthly_dues(
+                connection,
+                fee_month
+            )
+
+    return generated_count
 
 def record_payment(
     student_id,
@@ -427,6 +569,27 @@ def _reallocate_student_payments(connection, student_id):
 
             if current_due["remaining"] == 0:
                 due_index += 1
+
+
+def repair_payment_allocations():
+    """Reallocate existing payments across dues for every student."""
+
+    with get_connection() as connection:
+        students = connection.execute(
+            """
+            SELECT id
+            FROM students
+            ORDER BY id
+            """
+        ).fetchall()
+
+        for student in students:
+            _reallocate_student_payments(
+                connection,
+                student["id"]
+            )
+
+    return len(students)
 
 
 def waive_student_fee(student_id, fee_month, reason=None):

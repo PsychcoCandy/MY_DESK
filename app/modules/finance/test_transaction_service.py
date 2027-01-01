@@ -1037,3 +1037,107 @@ def test_restore_nonexistent_transaction_returns_false(
     result = transaction_service.restore_transaction(9999)
 
     assert result is False
+
+def test_create_transaction_rejects_expense_exceeding_balance(
+    finance_database,
+):
+    from app.modules.finance import account_service
+
+    account_id = account_service.create_account(
+        "Cash",
+        "cash",
+        10000,
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="Insufficient account balance",
+    ):
+        transaction_service.create_transaction(
+            "expense",
+            50000,
+            "Expenses",
+            account_id,
+            "2026-12-22",
+        )
+
+    assert account_service.get_account_balance(account_id) == 10000
+    assert transaction_service.get_transactions() == []
+
+def test_update_transaction_allows_editing_without_double_counting(
+    finance_database,
+):
+    from app.modules.finance import account_service
+
+    account_id = account_service.create_account(
+        "Cash",
+        "cash",
+        10000,
+    )
+
+    transaction_id = transaction_service.create_transaction(
+        "expense",
+        4000,
+        "Food",
+        account_id,
+        "2026-12-22",
+    )
+
+    updated = transaction_service.update_transaction(
+        transaction_id,
+        "expense",
+        8000,
+        "Food",
+        account_id,
+        "2026-12-22",
+    )
+
+    assert updated is True
+    assert account_service.get_account_balance(account_id) == 2000
+
+def test_update_transaction_rejects_change_making_balance_negative(
+    finance_database,
+):
+    from app.modules.finance import account_service
+
+    cash_id = account_service.create_account("Cash", "cash", 10000)
+    bank_id = account_service.create_account("Bank", "bank", 2000)
+
+    transaction_id = transaction_service.create_transaction(
+        "expense",
+        4000,
+        "Food",
+        cash_id,
+        "2026-12-22",
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="Insufficient account balance",
+    ):
+        transaction_service.update_transaction(
+            transaction_id,
+            "expense",
+            12000,
+            "Food",
+            cash_id,
+            "2026-12-22",
+        )
+
+    assert account_service.get_account_balance(cash_id) == 6000
+
+    with pytest.raises(
+        ValueError,
+        match="Insufficient account balance",
+    ):
+        transaction_service.update_transaction(
+            transaction_id,
+            "expense",
+            4000,
+            "Food",
+            bank_id,
+            "2026-12-22",
+        )
+
+    assert account_service.get_account_balance(cash_id) == 6000
+    assert account_service.get_account_balance(bank_id) == 2000

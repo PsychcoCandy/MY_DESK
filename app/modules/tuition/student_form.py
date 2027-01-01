@@ -6,7 +6,10 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import QDate, Qt
 
-from app.modules.tuition.student_service import register_student
+from app.modules.tuition.student_service import (
+    find_duplicate_students,
+    register_student,
+)
 
 
 class StudentForm(QDialog):
@@ -169,6 +172,25 @@ class StudentForm(QDialog):
         joining_date = (
             self.joining_date_input.date().toString("yyyy-MM-dd")
         )
+
+        if subjects and find_duplicate_students(
+            self.name_input.text(),
+            self.phone_input.text().strip(),
+        ):
+            confirmation = QMessageBox.question(
+                self,
+                "Possible Duplicate Student",
+                (
+                    "A student with the same name and phone number "
+                    "already exists.\n\n"
+                    "Do you still want to register this student?"
+                ),
+                QMessageBox.StandardButton.Yes
+                | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.Yes,
+            )
+            if confirmation != QMessageBox.StandardButton.Yes:
+                return
 
         try:
             student_id = register_student(

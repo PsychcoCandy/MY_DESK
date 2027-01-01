@@ -574,6 +574,43 @@ class BatchServiceTests(unittest.TestCase):
         self.assertNotIn(inactive_batch, active_ids)
         self.assertIn(inactive_batch, all_ids)
 
+    def test_create_batch_rejects_duplicate_name_case_insensitive(self):
+        batch_service.create_batch(
+            "Morning",
+            [0, 2, 4]
+        )
+
+        with self.assertRaises(ValueError):
+            batch_service.create_batch(
+                "morning",
+                [1, 3, 5]
+            )
+
+    def test_update_batch_rejects_duplicate_name_case_insensitive(self):
+        morning_id = batch_service.create_batch(
+            "Morning",
+            [0, 2, 4]
+        )
+        evening_id = batch_service.create_batch(
+            "Evening",
+            [1, 3, 5]
+        )
+
+        with self.assertRaises(ValueError):
+            batch_service.update_batch(
+                evening_id,
+                name="morning",
+                working_days=[1, 3, 5]
+            )
+
+        self.assertTrue(
+            batch_service.update_batch(
+                morning_id,
+                name="morning",
+                working_days=[0, 2, 4]
+            )
+        )
+
     def tearDown(self):
         self.connection_patch.stop()
         self.temp_dir.cleanup()

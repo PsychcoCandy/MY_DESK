@@ -193,6 +193,28 @@ def get_yearly_category_breakdown(year):
             (start_date, end_date),
         ).fetchall()
 
+        investment_rows = connection.execute(
+            """
+            SELECT
+                fi.investment_type,
+                CAST(strftime('%m', fit.transaction_date) AS INTEGER)
+                    AS month,
+                COALESCE(SUM(fit.realized_profit_loss), 0)
+                    AS total_profit_loss
+            FROM finance_investment_transactions fit
+            JOIN finance_investments fi
+              ON fi.id = fit.investment_id
+            WHERE fit.transaction_type = 'sale'
+              AND fit.is_deleted = 0
+              AND fit.transaction_date >= ?
+              AND fit.transaction_date < ?
+            GROUP BY
+                fi.investment_type,
+                strftime('%m', fit.transaction_date)
+            """,
+            (start_date, end_date),
+        ).fetchall()
+
     for row in rows:
         transaction_type = row["transaction_type"]
         category = row["category"]
@@ -202,5 +224,18 @@ def get_yearly_category_breakdown(year):
             result[transaction_type][category][month] = (
                 row["total_amount"]
             )
+
+    investment_category_map = {
+        "stocks": "Stock Profits",
+        "mutual_funds": "Mutual Fund Profits",
+    }
+
+    for row in investment_rows:
+        category = investment_category_map.get(
+            row["investment_type"],
+            "Other Income",
+        )
+        month = row["month"]
+        result["income"][category][month] += row["total_profit_loss"]
 
     return result

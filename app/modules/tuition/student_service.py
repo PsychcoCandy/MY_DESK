@@ -1,7 +1,37 @@
 
 from datetime import date
+import warnings
 
 from app.database.db import get_connection
+
+
+def _find_duplicate_students(connection, name, phone):
+    """Find existing students with the same name and phone."""
+
+    cleaned_name = name.strip() if isinstance(name, str) else ""
+    cleaned_phone = phone.strip() if isinstance(phone, str) else ""
+
+    if not cleaned_name or not cleaned_phone:
+        return []
+
+    rows = connection.execute(
+        """
+        SELECT id, name, phone
+        FROM students
+        WHERE LOWER(TRIM(name)) = LOWER(?)
+          AND TRIM(COALESCE(phone, '')) = ?
+        """,
+        (cleaned_name, cleaned_phone),
+    ).fetchall()
+
+    return [dict(row) for row in rows]
+
+
+def find_duplicate_students(name, phone):
+    """Return existing students matching the given name and phone."""
+
+    with get_connection() as connection:
+        return _find_duplicate_students(connection, name, phone)
 
 
 def register_student(
@@ -54,6 +84,13 @@ def register_student(
 
     # Save everything together in one transaction
     with get_connection() as connection:
+
+        if _find_duplicate_students(connection, name, phone):
+            warnings.warn(
+                "A student with the same name and phone already exists.",
+                UserWarning,
+                stacklevel=2,
+            )
 
         cursor = connection.execute(
             """
