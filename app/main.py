@@ -25,6 +25,8 @@ from app.modules.tuition.payment_dashboard import PaymentDashboard
 from app.modules.tuition.backup_screen import BackupScreen
 from pathlib import Path
 from app.modules.finance.finance_dashboard import FinanceDashboard
+from app.modules.settings.settings_page import SettingsPage
+from app.modules.settings.settings_service import get_setting
 
 
 
@@ -357,10 +359,27 @@ class MyDesk(QMainWindow):
 
         self.pages.addWidget(finance_scroll)
 
+        # Page 3: Settings
+        self.settings_page = SettingsPage()
+        self.pages.addWidget(self.settings_page)
+
+        self.settings_button.clicked.connect(
+            lambda: self.navigate(3)
+        )
+
         main_layout.addWidget(self.sidebar)
         main_layout.addWidget(self.pages, 1)
 
-        self.navigate(0)
+        from app.modules.settings.settings_service import get_setting
+
+        startup_page = int(
+            get_setting("startup_page", "0")
+        )
+
+        if startup_page not in (0, 1, 2):
+            startup_page = 0
+
+        self.navigate(startup_page)
 
     def create_dashboard(self):
         page = QWidget()
@@ -1122,6 +1141,32 @@ class MyDesk(QMainWindow):
             button.style().unpolish(button)
             button.style().polish(button)
 
+        # Settings button active state
+        is_settings_active = index == 3
+
+        self.settings_button.setProperty(
+            "active", is_settings_active
+        )
+
+        settings_icon_color = (
+            "#FFFFFF" if is_settings_active else "#AAB7C9"
+        )
+
+        settings_svg = self.nav_svg_data["settings"]
+        settings_svg = settings_svg.replace(
+            "#AAB7C9", settings_icon_color
+        )
+
+        self.settings_button.setIcon(
+            self.create_svg_icon(settings_svg)
+        )
+
+        self.settings_button.style().unpolish(
+            self.settings_button
+        )
+        self.settings_button.style().polish(
+            self.settings_button
+        )
 
 if __name__ == "__main__":
     initialize_database()
