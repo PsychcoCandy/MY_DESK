@@ -50,6 +50,7 @@ class HomePage(QWidget):
     open_finance_requested = Signal()
     open_fees_requested = Signal()
     open_attendance_requested = Signal()
+    open_attendance_batch_requested = Signal(int)
     open_backup_requested = Signal()
     add_transaction_requested = Signal()
 
@@ -62,6 +63,9 @@ class HomePage(QWidget):
         super().__init__(parent)
         self._today_provider = today_provider or date.today
         self._now_provider = now_provider or datetime.now
+        self._pending_attendance_batch_ids: list[int] = []
+        self._today_scheduled_batch_ids: list[int] = []
+        self._preferred_attendance_batch_id: int | None = None
 
         self.setObjectName("pageCanvas")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -376,17 +380,59 @@ class HomePage(QWidget):
 
         # 2. Unmarked attendance today
         today_iso = today.isoformat()
+        today_cancellations = calendar_service.list_class_cancellations(
+            start_date=today_iso,
+            end_date=today_iso,
+        )
+        global_cancelled = any(
+            c["type"] in ("holiday", "teacher_leave")
+            for c in today_cancellations
+        )
+        cancelled_batch_ids = {
+            c["batch_id"]
+            for c in today_cancellations
+            if c.get("batch_id") is not None
+        }
+
+        self._pending_attendance_batch_ids = []
+        self._today_scheduled_batch_ids = []
         pending_batches: list[str] = []
         unmarked_students = 0
         for batch in active_batches:
+            if (
+                not global_cancelled
+                and batch["id"] not in cancelled_batch_ids
+                and today.weekday() in batch.get("working_days", ())
+            ):
+                self._today_scheduled_batch_ids.append(batch["id"])
+
             roster = attendance_service.get_batch_attendance_roster(
                 batch["id"],
                 today_iso,
             )
             missing = sum(1 for row in roster if row["status"] is None)
             if missing > 0:
+                self._pending_attendance_batch_ids.append(batch["id"])
                 pending_batches.append(batch["name"])
                 unmarked_students += missing
+
+        if self._pending_attendance_batch_ids:
+            self._preferred_attendance_batch_id = next(
+                (
+                    bid
+                    for bid in self._pending_attendance_batch_ids
+                    if bid in self._today_scheduled_batch_ids
+                ),
+                self._pending_attendance_batch_ids[0],
+            )
+        elif self._today_scheduled_batch_ids:
+            self._preferred_attendance_batch_id = (
+                self._today_scheduled_batch_ids[0]
+            )
+        elif active_batches:
+            self._preferred_attendance_batch_id = active_batches[0]["id"]
+        else:
+            self._preferred_attendance_batch_id = None
 
         if pending_batches:
             if len(pending_batches) == 1:
@@ -396,12 +442,17 @@ class HomePage(QWidget):
                     f"Attendance unmarked for {len(pending_batches)} batches"
                 )
             student_word = "student" if unmarked_students == 1 else "students"
+            target_batch_id = self._preferred_attendance_batch_id
             items.append((
                 "warn",
                 att_title,
                 f"{unmarked_students} {student_word} pending today",
                 "Mark now",
-                self.open_attendance_requested.emit,
+                lambda b_id=target_batch_id: (
+                    self.open_attendance_batch_requested.emit(b_id)
+                    if b_id is not None
+                    else self.open_attendance_requested.emit()
+                ),
             ))
 
         # 3. Missing or old backup

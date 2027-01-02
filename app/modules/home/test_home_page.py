@@ -431,10 +431,6 @@ def test_main_window_home_navigation_and_refresh(isolated_home_env, monkeypatch,
         window.home_page.refresh = lambda: (refresh_calls.append(True), original_refresh())[1]
 
         monkeypatch.setattr(
-            "app.main.AttendanceScreen.exec",
-            lambda self: (opened_dialogs.append("attendance"), 0)[1],
-        )
-        monkeypatch.setattr(
             "app.main.TransactionDialog.exec",
             lambda self: (opened_dialogs.append("transaction"), 1)[1],
         )
@@ -465,11 +461,23 @@ def test_main_window_home_navigation_and_refresh(isolated_home_env, monkeypatch,
         assert window.nav_buttons[window.fees_page_index].property("active") is False
         assert len(refresh_calls) == 2
 
-        # + Mark attendance and + Add transaction (dialogs -> refresh Home)
+        # + Mark attendance (navigates to Attendance page -> Back returns & refreshes Home)
         quick_buttons[2].click()
+        assert window.pages.currentIndex() == window.attendance_page_index
+        assert window.nav_buttons[window.attendance_page_index].property("active") is True
+        assert window.nav_buttons[0].property("active") is False
+
+        window.attendance_screen.page_header.back_button.click()
+        qapp.processEvents()
+        assert window.pages.currentIndex() == 0
+        assert window.nav_buttons[0].property("active") is True
+        assert window.nav_buttons[window.attendance_page_index].property("active") is False
+        assert len(refresh_calls) == 3
+
+        # + Add transaction (dialog -> refreshes Home)
         quick_buttons[3].click()
 
-        assert opened_dialogs == ["attendance", "transaction"]
+        assert opened_dialogs == ["transaction"]
         assert len(refresh_calls) == 4
 
         # Check Light and Dark at 1280x720 and 1920x1080

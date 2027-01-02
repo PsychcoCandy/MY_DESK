@@ -1,805 +1,594 @@
+"""Attendance Reports page (AttendanceReportsScreen) inside the MY DESK router."""
+
+from __future__ import annotations
+
+import calendar
+from datetime import date
+
+from PySide6.QtCore import QSignalBlocker, Qt, Signal
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QDialog,
-    QVBoxLayout,
-    QHBoxLayout,
-    QLabel,
-    QPushButton,
     QComboBox,
-    QDateEdit,
-    QTabWidget,
-    QWidget,
+    QFrame,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QMessageBox,
     QTableWidget,
     QTableWidgetItem,
-    QHeaderView,
-    QMessageBox,
+    QVBoxLayout,
+    QWidget,
 )
-from PySide6.QtCore import Qt, QDate
-
-from app.modules.tuition.student_service import list_students
-from app.modules.tuition.batch_service import list_batches
 
 from app.modules.tuition.attendance_service import (
-    get_student_attendance_report,
-    get_batch_attendance_report,
-    get_batch_attendance_rankings,
     get_attendance_dashboard,
+    get_batch_attendance_rankings,
+    get_batch_attendance_report,
 )
+from app.modules.tuition.batch_service import list_batches
+from app.ui.components import PageHeader, StatCard
+from app.ui.styles import build_table_stylesheet
+from app.ui.theme import ThemeTokens, get_theme, get_theme_manager
 
 
-class AttendanceReportsScreen(QDialog):
+class AttendanceReportsScreen(QWidget):
+    """Fixed Warm Sand Attendance Reports page with month & batch filters."""
 
-    def __init__(self, parent=None):
+    back_requested = Signal()
+    open_student_requested = Signal(int)
+
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        today_provider=None,
+    ):
         super().__init__(parent)
+        self._today_provider = today_provider or date.today
 
-        self.setWindowTitle("Attendance Reports & Dashboard")
-        self.setMinimumSize(1100, 700)
-        self.resize(1200, 750)
+        self.setObjectName("pageCanvas")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
 
-        self.setup_ui()
+        self._batches: list[dict] = []
+        self._build_ui()
+        self.apply_theme(get_theme())
+        get_theme_manager().theme_changed.connect(self.apply_theme)
         self.load_data()
 
-    def setup_ui(self):
-
+    def _build_ui(self) -> None:
         main_layout = QVBoxLayout(self)
+        main_layout.setContentsMargins(32, 24, 32, 24)
+        main_layout.setSpacing(16)
 
-        # Heading
-        heading = QLabel("Attendance Reports & Dashboard")
-        heading.setStyleSheet("""
-            font-size: 24px;
-            font-weight: bold;
-            color: #F1F5F9;
-            padding: 10px;
-        """)
+        self.page_header = PageHeader(
+            title="Attendance Reports",
+            subtitle=(
+                "Monitor monthly attendance rates, batch performance, "
+                "and student standings."
+            ),
+            show_back=True,
+            actions=[
+                ("Refresh", self.refresh_reports, False),
+            ],
+            parent=self,
+        )
+        self.page_header.back_clicked.connect(self.back_requested.emit)
+        main_layout.addWidget(self.page_header)
 
-        main_layout.addWidget(heading)
+        # Summary card with month/batch filters + StatCards
+        self.summary_card = QFrame(self)
+        self.summary_card.setObjectName("surfaceCard")
+        self.summary_card.setAttribute(
+            Qt.WidgetAttribute.WA_StyledBackground, True
+        )
 
-        # Date filters
+        summary_layout = QVBoxLayout(self.summary_card)
+        summary_layout.setContentsMargins(20, 16, 20, 16)
+        summary_layout.setSpacing(12)
+
         filter_layout = QHBoxLayout()
+        filter_layout.setContentsMargins(0, 0, 0, 0)
+        filter_layout.setSpacing(12)
 
-        filter_layout.addWidget(QLabel("From Date:"))
+        self.month_label = QLabel("Month:", self.summary_card)
+        self.month_filter = QComboBox(self.summary_card)
+        self.month_filter.setMinimumWidth(175)
+        self.month_filter.setMinimumHeight(36)
+        self._populate_months()
 
-        self.start_date = QDateEdit()
-        self.start_date.setCalendarPopup(True)
-        self.start_date.setDisplayFormat("dd-MM-yyyy")
-        self.start_date.setDate(
-            QDate.currentDate().addDays(
-                -(QDate.currentDate().day() - 1)
-            )
+        self.batch_label = QLabel("Batch:", self.summary_card)
+        self.batch_filter = QComboBox(self.summary_card)
+        self.batch_filter.setMinimumWidth(190)
+        self.batch_filter.setMinimumHeight(36)
+
+        self.view_label = QLabel("View:", self.summary_card)
+        self.view_filter = QComboBox(self.summary_card)
+        self.view_filter.setMinimumWidth(165)
+        self.view_filter.setMinimumHeight(36)
+        self.view_filter.addItem("Student Summary", "students")
+        self.view_filter.addItem("Best Attendance", "best_attendance")
+        self.view_filter.addItem("Most Absences", "most_absences")
+        self.view_filter.addItem("Most Leaves", "most_leaves")
+
+        self.summary_context_label = QLabel("", self.summary_card)
+        self.summary_context_label.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
         )
 
-        filter_layout.addWidget(self.start_date)
-
-        filter_layout.addWidget(QLabel("To Date:"))
-
-        self.end_date = QDateEdit()
-        self.end_date.setCalendarPopup(True)
-        self.end_date.setDisplayFormat("dd-MM-yyyy")
-        self.end_date.setDate(QDate.currentDate())
-
-        filter_layout.addWidget(self.end_date)
-
-        self.refresh_button = QPushButton("Refresh Reports")
-        filter_layout.addWidget(self.refresh_button)
-
+        filter_layout.addWidget(self.month_label)
+        filter_layout.addWidget(self.month_filter)
+        filter_layout.addSpacing(4)
+        filter_layout.addWidget(self.batch_label)
+        filter_layout.addWidget(self.batch_filter)
+        filter_layout.addSpacing(4)
+        filter_layout.addWidget(self.view_label)
+        filter_layout.addWidget(self.view_filter)
         filter_layout.addStretch()
+        filter_layout.addWidget(self.summary_context_label)
+        summary_layout.addLayout(filter_layout)
 
-        main_layout.addLayout(filter_layout)
-
-        # Report tabs
-        self.tabs = QTabWidget()
-
-        self.student_tab = QWidget()
-        self.batch_tab = QWidget()
-        self.dashboard_tab = QWidget()
-
-        self.tabs.addTab(self.student_tab, "Student Report")
-        self.tabs.addTab(self.batch_tab, "Batch Report")
-        self.tabs.addTab(self.dashboard_tab, "Dashboard")
-
-        main_layout.addWidget(self.tabs)
-
-        self.setup_student_tab()
-        self.setup_batch_tab()
-        self.setup_dashboard_tab()
-
-        # Connect report controls
-        self.refresh_button.clicked.connect(
-            self.refresh_reports
+        stats_row = QHBoxLayout()
+        stats_row.setSpacing(12)
+        self.stat_cards: dict[str, StatCard] = {}
+        stat_specs = (
+            ("rate", "Attendance Rate", "accent"),
+            ("present", "Present", "good"),
+            ("absent", "Absent", "bad"),
+            ("leave", "Leave", "warn"),
+            ("unmarked", "Unmarked", "text_muted"),
         )
-
-        self.student_combo.currentIndexChanged.connect(
-            self.load_student_report
-        )
-
-        self.batch_combo.currentIndexChanged.connect(
-            self.load_batch_report
-        )
-
-        self.ranking_batch_combo.currentIndexChanged.connect(
-            self.load_student_rankings
-        )
-
-        # Dark theme
-        self.setStyleSheet("""
-            QDialog {
-                background-color: #0F172A;
-                color: #F1F5F9;
-            }
-
-            QLabel {
-                color: #F1F5F9;
-                font-size: 13px;
-            }
-
-            QDateEdit, QComboBox {
-                background-color: #1E293B;
-                color: white;
-                padding: 7px;
-                border: 1px solid #475569;
-                border-radius: 5px;
-            }
-
-            QCalendarWidget QWidget {
-                background-color: #1E293B;
-                color: #F1F5F9;
-            }
-
-            QCalendarWidget QToolButton {
-                background-color: #334155;
-                color: white;
-                border: none;
-                padding: 6px;
-            }
-
-            QCalendarWidget QToolButton:hover {
-                background-color: #475569;
-            }
-
-            QCalendarWidget QMenu {
-                background-color: #1E293B;
-                color: #F1F5F9;
-            }
-
-            QCalendarWidget QSpinBox {
-                background-color: #1E293B;
-                color: white;
-                selection-background-color: #2563EB;
-            }
-
-            QCalendarWidget QAbstractItemView {
-                background-color: #1E293B;
-                color: #F1F5F9;
-                selection-background-color: #2563EB;
-                selection-color: white;
-                alternate-background-color: #263449;
-            }
-
-            QCalendarWidget QAbstractItemView:disabled {
-                color: #64748B;
-            }            
-
-            QPushButton {
-                background-color: #2563EB;
-                color: white;
-                padding: 8px 16px;
-                border: none;
-                border-radius: 5px;
-                font-weight: bold;
-            }
-
-            QPushButton:hover {
-                background-color: #1D4ED8;
-            }
-
-            QTabWidget::pane {
-                border: 1px solid #334155;
-                background-color: #1E293B;
-            }
-
-            QTabBar::tab {
-                background-color: #334155;
-                color: white;
-                padding: 10px 20px;
-            }
-
-            QTabBar::tab:selected {
-                background-color: #2563EB;
-            }
-
-            QTableWidget {
-                background-color: #1E293B;
-                alternate-background-color: #263449;
-                color: #F1F5F9;
-                gridline-color: #475569;
-                border: 1px solid #475569;
-                selection-background-color: #2563EB;
-                selection-color: white;
-            }
-
-            QTableWidget::item {
-                color: #F1F5F9;
-                padding: 6px;
-            }
-
-            QHeaderView::section {
-                background-color: #334155;
-                color: white;
-                padding: 8px;
-                border: 1px solid #475569;
-                font-weight: bold;
-            }            
-
-        """)   
-
-    def setup_student_tab(self):
-
-        layout = QVBoxLayout(self.student_tab)
-
-        # Student selector
-        selector_layout = QHBoxLayout()
-
-        selector_layout.addWidget(QLabel("Select Student:"))
-
-        self.student_combo = QComboBox()
-        self.student_combo.setMinimumWidth(250)
-
-        selector_layout.addWidget(self.student_combo)
-        selector_layout.addStretch()
-
-        layout.addLayout(selector_layout)
-
-        # Summary statistics
-        self.student_summary = QLabel(
-            "Select a student to view attendance."
-        )
-        self.student_summary.setStyleSheet("""
-            font-size: 15px;
-            font-weight: bold;
-            padding: 15px;
-            background-color: #334155;
-            border-radius: 6px;
-        """)
-
-        layout.addWidget(self.student_summary)
-
-        # Daily attendance details
-        self.student_table = QTableWidget()
-        self.student_table.setColumnCount(3)
-        self.student_table.setHorizontalHeaderLabels([
-            "Date",
-            "Status",
-            "Notes",
-        ])
-
-        self.student_table.horizontalHeader().setSectionResizeMode(
-            QHeaderView.Stretch
-        )
-
-        self.student_table.setEditTriggers(
-            QTableWidget.NoEditTriggers
-        )
-
-        self.student_table.setSelectionBehavior(
-            QTableWidget.SelectRows
-        )
-
-        layout.addWidget(self.student_table)
-
-    def setup_batch_tab(self):
-
-        layout = QVBoxLayout(self.batch_tab)
-
-        # Batch selector
-        selector_layout = QHBoxLayout()
-
-        selector_layout.addWidget(QLabel("Select Batch:"))
-
-        self.batch_combo = QComboBox()
-        self.batch_combo.setMinimumWidth(250)
-
-        selector_layout.addWidget(self.batch_combo)
-        selector_layout.addStretch()
-
-        layout.addLayout(selector_layout)
-
-        # Batch summary
-        self.batch_summary = QLabel(
-            "Select a batch to view attendance."
-        )
-
-        self.batch_summary.setStyleSheet("""
-            font-size: 15px;
-            font-weight: bold;
-            padding: 15px;
-            background-color: #334155;
-            border-radius: 6px;
-        """)
-
-        layout.addWidget(self.batch_summary)
-
-        # Student-wise batch report
-        self.batch_table = QTableWidget()
-        self.batch_table.setColumnCount(7)
-
-        self.batch_table.setHorizontalHeaderLabels([
-            "Student",
-            "Scheduled",
-            "Present",
-            "Absent",
-            "Leave",
-            "Unmarked",
-            "Attendance %",
-        ])
-
-        self.batch_table.horizontalHeader().setSectionResizeMode(
-            QHeaderView.Stretch
-        )
-
-        self.batch_table.setEditTriggers(
-            QTableWidget.NoEditTriggers
-        )
-
-        self.batch_table.setSelectionBehavior(
-            QTableWidget.SelectRows
-        )
-
-        layout.addWidget(self.batch_table)
-
-    
-    def setup_dashboard_tab(self):
-
-        layout = QVBoxLayout(self.dashboard_tab)
-
-        # Overall attendance summary
-        self.dashboard_summary = QLabel(
-            "Overall attendance statistics will appear here."
-        )
-
-        self.dashboard_summary.setStyleSheet("""
-            font-size: 16px;
-            font-weight: bold;
-            padding: 18px;
-            background-color: #334155;
-            border-radius: 6px;
-        """)
-
-        layout.addWidget(self.dashboard_summary)
-
-        # Batch performance
-        batch_heading = QLabel("Batch Performance")
-        batch_heading.setStyleSheet("""
-            font-size: 18px;
-            font-weight: bold;
-            padding: 10px 0;
-        """)
-
-        layout.addWidget(batch_heading)
-
-        self.rankings_table = QTableWidget()
-        self.rankings_table.setColumnCount(5)
-
-        self.rankings_table.setHorizontalHeaderLabels([
-            "Batch",
-            "Students",
-            "Attendance %",
-            "Absences",
-            "Leaves",
-        ])
-
-        self.rankings_table.horizontalHeader().setSectionResizeMode(
-            QHeaderView.Stretch
-        )
-
-        self.rankings_table.setEditTriggers(
-            QTableWidget.NoEditTriggers
-        )
-
-        self.rankings_table.setSelectionBehavior(
-            QTableWidget.SelectRows
-        )
-
-        layout.addWidget(self.rankings_table)
-
-        # Individual student rankings
-        student_heading = QLabel("Student Attendance Rankings")
-        student_heading.setStyleSheet("""
-            font-size: 18px;
-            font-weight: bold;
-            padding: 10px 0;
-        """)
-
-        layout.addWidget(student_heading)
-
-        # Batch selector
-        ranking_filter_layout = QHBoxLayout()
-
-        ranking_label = QLabel("Select Batch:")
-
-        self.ranking_batch_combo = QComboBox()
-        self.ranking_batch_combo.setMinimumWidth(250)
-
-        ranking_filter_layout.addWidget(ranking_label)
-        ranking_filter_layout.addWidget(self.ranking_batch_combo)
-        ranking_filter_layout.addStretch()
-
-        layout.addLayout(ranking_filter_layout)
-
-        # Ranking tabs
-        self.ranking_tabs = QTabWidget()
-
-        self.best_attendance_table = QTableWidget()
-        self.most_absences_table = QTableWidget()
-        self.most_leaves_table = QTableWidget()
-
-        ranking_tables = [
-            self.best_attendance_table,
-            self.most_absences_table,
-            self.most_leaves_table,
-        ]
-
-        for table in ranking_tables:
-
-            table.setColumnCount(5)
-
-            table.setHorizontalHeaderLabels([
-                "Rank",
-                "Student",
-                "Attendance %",
-                "Absences",
-                "Leaves",
-            ])
-
-            table.horizontalHeader().setSectionResizeMode(
-                QHeaderView.Stretch
+        for key, label, token in stat_specs:
+            card = StatCard(
+                label=label,
+                value="—",
+                color_token=token,
+                parent=self.summary_card,
             )
+            self.stat_cards[key] = card
+            stats_row.addWidget(card, 1)
 
-            table.setEditTriggers(
-                QTableWidget.NoEditTriggers
-            )
+        summary_layout.addLayout(stats_row)
+        main_layout.addWidget(self.summary_card)
 
-            table.setSelectionBehavior(
-                QTableWidget.SelectRows
-            )
-
-        self.ranking_tabs.addTab(
-            self.best_attendance_table,
-            "Best Attendance",
+        # Table card
+        self.table_card = QFrame(self)
+        self.table_card.setObjectName("surfaceCard")
+        self.table_card.setAttribute(
+            Qt.WidgetAttribute.WA_StyledBackground, True
         )
 
-        self.ranking_tabs.addTab(
-            self.most_absences_table,
-            "Most Absences",
+        table_layout = QVBoxLayout(self.table_card)
+        table_layout.setContentsMargins(20, 18, 20, 18)
+        table_layout.setSpacing(12)
+
+        table_header_row = QHBoxLayout()
+        self.table_heading = QLabel("Batch Performance", self.table_card)
+        self.table_count_label = QLabel("0 items", self.table_card)
+        self.table_count_label.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
         )
+        table_header_row.addWidget(self.table_heading)
+        table_header_row.addStretch()
+        table_header_row.addWidget(self.table_count_label)
+        table_layout.addLayout(table_header_row)
 
-        self.ranking_tabs.addTab(
-            self.most_leaves_table,
-            "Most Leaves",
+        self.report_table = QTableWidget(self.table_card)
+        self.report_table.setEditTriggers(
+            QTableWidget.EditTrigger.NoEditTriggers
         )
+        self.report_table.setSelectionBehavior(
+            QTableWidget.SelectionBehavior.SelectRows
+        )
+        self.report_table.setSelectionMode(
+            QTableWidget.SelectionMode.SingleSelection
+        )
+        self.report_table.setAlternatingRowColors(True)
+        self.report_table.setDragEnabled(False)
+        self.report_table.setDragDropMode(
+            QTableWidget.DragDropMode.NoDragDrop
+        )
+        self.report_table.verticalHeader().setVisible(False)
+        self.report_table.verticalHeader().setDefaultSectionSize(40)
 
-        layout.addWidget(self.ranking_tabs)
-  
+        header = self.report_table.horizontalHeader()
+        header.setSectionsMovable(False)
+        header.setMinimumSectionSize(72)
+        header.setStretchLastSection(False)
 
+        self.report_table.cellDoubleClicked.connect(self._on_row_double_clicked)
 
-    def load_data(self):
+        table_layout.addWidget(self.report_table, 1)
 
+        self.hint_label = QLabel(
+            "Double-click a batch row to inspect its students, "
+            "or double-click a student to open their profile.",
+            self.table_card,
+        )
+        table_layout.addWidget(self.hint_label)
+
+        main_layout.addWidget(self.table_card, 1)
+
+        self.month_filter.currentIndexChanged.connect(self.refresh_reports)
+        self.batch_filter.currentIndexChanged.connect(self._on_batch_changed)
+        self.view_filter.currentIndexChanged.connect(self.refresh_reports)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if not event.spontaneous():
+            self.load_data()
+
+    def _populate_months(self, months_count: int = 24) -> None:
+        today = self._today_provider()
+        with QSignalBlocker(self.month_filter):
+            self.month_filter.clear()
+            for offset in range(months_count):
+                month_num = today.month - offset
+                year = today.year
+                while month_num <= 0:
+                    month_num += 12
+                    year -= 1
+                month_value = f"{year:04d}-{month_num:02d}"
+                month_label = date(year, month_num, 1).strftime("%B %Y")
+                self.month_filter.addItem(month_label, month_value)
+
+    def _selected_month_range(self) -> tuple[str, str]:
+        month_value = self.month_filter.currentData()
+        if not month_value:
+            today = self._today_provider()
+            month_value = today.strftime("%Y-%m")
+        year, month_num = map(int, month_value.split("-"))
+        last_day = calendar.monthrange(year, month_num)[1]
+        return f"{year:04d}-{month_num:02d}-01", f"{year:04d}-{month_num:02d}-{last_day:02d}"
+
+    def _on_batch_changed(self) -> None:
+        has_batch = self.batch_filter.currentData() is not None
+        self.view_label.setVisible(has_batch)
+        self.view_filter.setVisible(has_batch)
+        self.refresh_reports()
+
+    def load_data(self) -> None:
+        """Reload batches (preserving selection) and refresh reports."""
+        selected_batch = self.batch_filter.currentData()
         try:
-            # Load active students
-            self.students = [
-                student
-                for student in list_students()
-                if student["is_active"]
-            ]
-
-            self.student_combo.clear()
-
-            for student in self.students:
-                self.student_combo.addItem(
-                    f'{student["name"]} ({student["class_name"]})',
-                    student["id"],
-                )
-
-            # Load active batches FIRST
-            self.batches = list_batches(active_only=True)
-
-            # Populate batch report selector
-            self.batch_combo.clear()
-
-            for batch in self.batches:
-                self.batch_combo.addItem(
-                    batch["name"],
-                    batch["id"],
-                )
-
-            # Populate ranking batch selector
-            self.ranking_batch_combo.clear()
-
-            for batch in self.batches:
-                self.ranking_batch_combo.addItem(
-                    batch["name"],
-                    batch["id"],
-                )
-
+            self._batches = list_batches(active_only=False)
         except Exception as error:
             QMessageBox.critical(
                 self,
                 "Loading Error",
-                f"Could not load report data:\n{error}",
+                f"Could not load report batches:\n{error}",
             )
+            self._batches = []
 
+        with QSignalBlocker(self.batch_filter):
+            self.batch_filter.clear()
+            self.batch_filter.addItem("All Batches", None)
+            for batch in self._batches:
+                label = batch["name"]
+                if not batch["is_active"]:
+                    label = f"{label} (Inactive)"
+                self.batch_filter.addItem(label, batch["id"])
+
+            idx = self.batch_filter.findData(selected_batch)
+            self.batch_filter.setCurrentIndex(idx if idx >= 0 else 0)
+
+        has_batch = self.batch_filter.currentData() is not None
+        self.view_label.setVisible(has_batch)
+        self.view_filter.setVisible(has_batch)
         self.refresh_reports()
 
+    @staticmethod
+    def _format_pct(value: float | int) -> str:
+        num = float(value)
+        if num.is_integer():
+            return f"{int(num)}%"
+        return f"{num:.1f}%"
 
-    def load_student_report(self):
+    @staticmethod
+    def _pct_color(pct: float | int, theme: ThemeTokens) -> QColor:
+        num = float(pct)
+        if num >= 80:
+            return QColor(theme.good)
+        if num >= 50:
+            return QColor(theme.warn)
+        return QColor(theme.bad)
 
-        student_id = self.student_combo.currentData()
-
-        if student_id is None:
-            self.student_summary.setText(
-                "No active students available."
+    def _configure_columns(
+        self,
+        headers: list[str],
+        stretch_col: int,
+    ) -> None:
+        self.report_table.setColumnCount(len(headers))
+        self.report_table.setHorizontalHeaderLabels(headers)
+        header = self.report_table.horizontalHeader()
+        for col in range(len(headers)):
+            mode = (
+                QHeaderView.ResizeMode.Stretch
+                if col == stretch_col
+                else QHeaderView.ResizeMode.ResizeToContents
             )
-            self.student_table.setRowCount(0)
-            return
+            header.setSectionResizeMode(col, mode)
 
-        start_date = self.start_date.date().toString("yyyy-MM-dd")
-        end_date = self.end_date.date().toString("yyyy-MM-dd")
+    def _update_summary_cards(self, report: dict, context_text: str) -> None:
+        counted = report.get("counted_days", 0)
+        rate_text = (
+            self._format_pct(report["attendance_percentage"])
+            if counted > 0
+            else "—"
+        )
+        self.stat_cards["rate"].set_value(rate_text)
+        self.stat_cards["present"].set_value(str(report["present_days"]))
+        self.stat_cards["absent"].set_value(str(report["absent_days"]))
+        self.stat_cards["leave"].set_value(str(report["leave_days"]))
+        self.stat_cards["unmarked"].set_value(str(report["unmarked_days"]))
+        self.summary_context_label.setText(context_text)
 
-        if start_date > end_date:
-            QMessageBox.warning(
-                self,
-                "Invalid Date Range",
-                "Start date cannot be after end date.",
-            )
-            return
+    def refresh_reports(self) -> None:
+        """Reload summary stat cards and table for selected month and batch."""
+        start_date, end_date = self._selected_month_range()
+        batch_id = self.batch_filter.currentData()
 
         try:
-            report = get_student_attendance_report(
-                student_id,
-                start_date,
-                end_date,
-            )
-
-            self.student_summary.setText(
-                f"Student: {report['student_name']}\n"
-                f"Scheduled: {report['scheduled_days']}   |   "
-                f"Present: {report['present_days']}   |   "
-                f"Absent: {report['absent_days']}   |   "
-                f"Leave: {report['leave_days']}   |   "
-                f"Unmarked: {report['unmarked_days']}   |   "
-                f"Cancelled: {report['cancelled_days']}\n"
-                f"Attendance: {report['attendance_percentage']}%"
-            )
-
-            daily_details = report["daily_details"]
-
-            self.student_table.setRowCount(len(daily_details))
-
-            for row, record in enumerate(daily_details):
-
-                display_date = QDate.fromString(
-                    record["date"],
-                    "yyyy-MM-dd",
-                ).toString("dd-MM-yyyy")
-
-                self.student_table.setItem(
-                    row, 0, QTableWidgetItem(display_date)
-                )
-
-                self.student_table.setItem(
-                    row, 1, QTableWidgetItem(
-                        record["status"].title()
-                    )
-                )
-
-                self.student_table.setItem(
-                    row, 2, QTableWidgetItem(
-                        record["notes"] or ""
-                    )
-                )
-
+            if batch_id is None:
+                self._load_all_batches_view(start_date, end_date)
+            else:
+                self._load_single_batch_view(batch_id, start_date, end_date)
         except Exception as error:
             QMessageBox.critical(
                 self,
                 "Report Error",
-                f"Could not load student report:\n{error}",
+                f"Could not load attendance reports:\n{error}",
             )
 
-    def load_batch_report(self):
+    def _load_all_batches_view(self, start_date: str, end_date: str) -> None:
+        theme = get_theme()
+        report = get_attendance_dashboard(start_date, end_date)
 
-        batch_id = self.batch_combo.currentData()
+        batch_count = report["total_batches"]
+        student_count = report["total_students"]
+        batch_word = "batch" if batch_count == 1 else "batches"
+        student_word = "student" if student_count == 1 else "students"
+        context = (
+            f"{batch_count} {batch_word}  •  {student_count} {student_word}  "
+            f"•  {report['scheduled_days']} scheduled"
+        )
+        if report["cancelled_days"] > 0:
+            context += f"  •  {report['cancelled_days']} cancelled"
+        self._update_summary_cards(report, context)
 
-        if batch_id is None:
-            self.batch_summary.setText(
-                "No active batches available."
+        self.table_heading.setText("Batch Performance")
+        batches = report["batches"]
+        self.table_count_label.setText(
+            f"{len(batches)} {'batch' if len(batches) == 1 else 'batches'}"
+        )
+
+        self._configure_columns(
+            [
+                "Batch",
+                "Students",
+                "Scheduled",
+                "Present",
+                "Absent",
+                "Leave",
+                "Unmarked",
+                "Attendance %",
+            ],
+            stretch_col=0,
+        )
+        self.report_table.setRowCount(len(batches))
+
+        for row, batch in enumerate(batches):
+            pct = batch["attendance_percentage"]
+            pct_text = (
+                self._format_pct(pct) if batch["counted_days"] > 0 else "—"
             )
-            self.batch_table.setRowCount(0)
-            return
+            values = [
+                batch["batch_name"],
+                str(batch["total_students"]),
+                str(batch["scheduled_days"]),
+                str(batch["present_days"]),
+                str(batch["absent_days"]),
+                str(batch["leave_days"]),
+                str(batch["unmarked_days"]),
+                pct_text,
+            ]
+            for col, value in enumerate(values):
+                item = QTableWidgetItem(value)
+                if col == 0:
+                    matching = next(
+                        (
+                            b["id"]
+                            for b in self._batches
+                            if b["name"] == batch["batch_name"]
+                        ),
+                        None,
+                    )
+                    item.setData(Qt.ItemDataRole.UserRole, ("batch", matching))
+                else:
+                    item.setTextAlignment(
+                        Qt.AlignmentFlag.AlignRight
+                        | Qt.AlignmentFlag.AlignVCenter
+                    )
+                if col == 7 and batch["counted_days"] > 0:
+                    item.setForeground(self._pct_color(pct, theme))
+                self.report_table.setItem(row, col, item)
 
-        start_date = self.start_date.date().toString("yyyy-MM-dd")
-        end_date = self.end_date.date().toString("yyyy-MM-dd")
+    def _load_single_batch_view(
+        self,
+        batch_id: int,
+        start_date: str,
+        end_date: str,
+    ) -> None:
+        theme = get_theme()
+        report = get_batch_attendance_report(batch_id, start_date, end_date)
+        student_count = report["total_students"]
+        student_word = "student" if student_count == 1 else "students"
+        context = (
+            f"{report['batch_name']}  •  {student_count} {student_word}  "
+            f"•  {report['scheduled_days']} scheduled"
+        )
+        if report["cancelled_days"] > 0:
+            context += f"  •  {report['cancelled_days']} cancelled"
+        self._update_summary_cards(report, context)
 
-        if start_date > end_date:
-            QMessageBox.warning(
-                self,
-                "Invalid Date Range",
-                "Start date cannot be after end date.",
+        view_mode = self.view_filter.currentData() or "students"
+        if view_mode == "students":
+            self.table_heading.setText(
+                f"Student Attendance — {report['batch_name']}"
             )
-            return
-
-        try:
-            report = get_batch_attendance_report(
-                batch_id,
-                start_date,
-                end_date,
-            )
-
-            self.batch_summary.setText(
-                f"Batch: {report['batch_name']}   |   "
-                f"Students: {report['total_students']}\n"
-                f"Scheduled: {report['scheduled_days']}   |   "
-                f"Present: {report['present_days']}   |   "
-                f"Absent: {report['absent_days']}   |   "
-                f"Leave: {report['leave_days']}   |   "
-                f"Unmarked: {report['unmarked_days']}   |   "
-                f"Cancelled: {report['cancelled_days']}\n"
-                f"Overall Attendance: "
-                f"{report['attendance_percentage']}%"
-            )
-
             students = report["students"]
-
-            self.batch_table.setRowCount(len(students))
+            self.table_count_label.setText(
+                f"{len(students)} {'student' if len(students) == 1 else 'students'}"
+            )
+            self._configure_columns(
+                [
+                    "Student",
+                    "Scheduled",
+                    "Present",
+                    "Absent",
+                    "Leave",
+                    "Unmarked",
+                    "Attendance %",
+                ],
+                stretch_col=0,
+            )
+            self.report_table.setRowCount(len(students))
 
             for row, student in enumerate(students):
-
+                pct = student["attendance_percentage"]
+                pct_text = (
+                    self._format_pct(pct)
+                    if student["counted_days"] > 0
+                    else "—"
+                )
                 values = [
                     student["student_name"],
-                    student["scheduled_days"],
-                    student["present_days"],
-                    student["absent_days"],
-                    student["leave_days"],
-                    student["unmarked_days"],
-                    f"{student['attendance_percentage']}%",
+                    str(student["scheduled_days"]),
+                    str(student["present_days"]),
+                    str(student["absent_days"]),
+                    str(student["leave_days"]),
+                    str(student["unmarked_days"]),
+                    pct_text,
                 ]
-
-                for column, value in enumerate(values):
-                    item = QTableWidgetItem(str(value))
-
-                    if column > 0:
-                        item.setTextAlignment(Qt.AlignCenter)
-
-                    self.batch_table.setItem(row, column, item)
-
-        except Exception as error:
-            QMessageBox.critical(
-                self,
-                "Report Error",
-                f"Could not load batch report:\n{error}",
-            )
-
-    def load_dashboard(self):
-
-        start_date = self.start_date.date().toString("yyyy-MM-dd")
-        end_date = self.end_date.date().toString("yyyy-MM-dd")
-
-        if start_date > end_date:
-            QMessageBox.warning(
-                self,
-                "Invalid Date Range",
-                "Start date cannot be after end date.",
-            )
-            return
-
-        try:
-            report = get_attendance_dashboard(
-                start_date,
-                end_date,
-            )
-
-            self.dashboard_summary.setText(
-                f"Overall Attendance Dashboard\n\n"
-                f"Total Batches: {report['total_batches']}   |   "
-                f"Total Students: {report['total_students']}\n"
-                f"Scheduled: {report['scheduled_days']}   |   "
-                f"Present: {report['present_days']}   |   "
-                f"Absent: {report['absent_days']}\n"
-                f"Leave: {report['leave_days']}   |   "
-                f"Unmarked: {report['unmarked_days']}   |   "
-                f"Cancelled: {report['cancelled_days']}\n"
-                f"Overall Attendance: "
-                f"{report['attendance_percentage']}%"
-            )
-
-            batches = report["batches"]
-
-            self.rankings_table.setRowCount(len(batches))
-
-            for row, batch in enumerate(batches):
-
-                values = [
-                    batch["batch_name"],
-                    str(batch["total_students"]),
-                    f"{batch['attendance_percentage']}%",
-                    str(batch["absent_days"]),
-                    str(batch["leave_days"]),
-                ]
-
-                for column, value in enumerate(values):
+                for col, value in enumerate(values):
                     item = QTableWidgetItem(value)
-
-                    if column > 0:
-                        item.setTextAlignment(Qt.AlignCenter)
-
-                    self.rankings_table.setItem(row, column, item)
-
-        except Exception as error:
-            QMessageBox.critical(
-                self,
-                "Dashboard Error",
-                f"Could not load dashboard:\n{error}",
-            )
-
-
-    def load_student_rankings(self):
-
-        batch_id = self.ranking_batch_combo.currentData()
-
-        if batch_id is None:
-            self.best_attendance_table.setRowCount(0)
-            self.most_absences_table.setRowCount(0)
-            self.most_leaves_table.setRowCount(0)
+                    if col == 0:
+                        item.setData(
+                            Qt.ItemDataRole.UserRole,
+                            ("student", student["student_id"]),
+                        )
+                    else:
+                        item.setTextAlignment(
+                            Qt.AlignmentFlag.AlignRight
+                            | Qt.AlignmentFlag.AlignVCenter
+                        )
+                    if col == 6 and student["counted_days"] > 0:
+                        item.setForeground(self._pct_color(pct, theme))
+                    self.report_table.setItem(row, col, item)
             return
 
-        start_date = self.start_date.date().toString("yyyy-MM-dd")
-        end_date = self.end_date.date().toString("yyyy-MM-dd")
+        rankings = get_batch_attendance_rankings(
+            batch_id, start_date, end_date
+        )
+        ranking_map = {
+            "best_attendance": (
+                f"Best Attendance — {report['batch_name']}",
+                rankings["best_attendance"],
+            ),
+            "most_absences": (
+                f"Most Absences — {report['batch_name']}",
+                rankings["most_absences"],
+            ),
+            "most_leaves": (
+                f"Most Leaves — {report['batch_name']}",
+                rankings["most_leaves"],
+            ),
+        }
+        heading_text, students = ranking_map[view_mode]
+        self.table_heading.setText(heading_text)
+        self.table_count_label.setText(
+            f"{len(students)} {'student' if len(students) == 1 else 'students'}"
+        )
+        self._configure_columns(
+            ["Rank", "Student", "Attendance %", "Absences", "Leaves"],
+            stretch_col=1,
+        )
+        self.report_table.setRowCount(len(students))
 
-        if start_date > end_date:
-            return
-
-        try:
-            report = get_batch_attendance_rankings(
-                batch_id,
-                start_date,
-                end_date,
+        for row, student in enumerate(students):
+            pct = student["attendance_percentage"]
+            pct_text = (
+                self._format_pct(pct) if student["counted_days"] > 0 else "—"
             )
-
-            ranking_data = [
-                (self.best_attendance_table, report["best_attendance"]),
-                (self.most_absences_table, report["most_absences"]),
-                (self.most_leaves_table, report["most_leaves"]),
+            values = [
+                str(row + 1),
+                student["student_name"],
+                pct_text,
+                str(student["absent_days"]),
+                str(student["leave_days"]),
             ]
+            for col, value in enumerate(values):
+                item = QTableWidgetItem(value)
+                if col == 1:
+                    item.setData(
+                        Qt.ItemDataRole.UserRole,
+                        ("student", student["student_id"]),
+                    )
+                else:
+                    item.setTextAlignment(
+                        Qt.AlignmentFlag.AlignRight
+                        | Qt.AlignmentFlag.AlignVCenter
+                    )
+                if col == 2 and student["counted_days"] > 0:
+                    item.setForeground(self._pct_color(pct, theme))
+                self.report_table.setItem(row, col, item)
 
-            for table, students in ranking_data:
+    def _on_row_double_clicked(self, row: int, _column: int) -> None:
+        batch_mode = self.batch_filter.currentData() is None
+        col = 0 if (batch_mode or (self.view_filter.currentData() == "students")) else 1
+        item = self.report_table.item(row, col)
+        if item is None:
+            return
+        payload = item.data(Qt.ItemDataRole.UserRole)
+        if not payload:
+            return
+        kind, target_id = payload
+        if target_id is None:
+            return
+        if kind == "batch":
+            idx = self.batch_filter.findData(target_id)
+            if idx >= 0:
+                self.batch_filter.setCurrentIndex(idx)
+        elif kind == "student":
+            self.open_student_requested.emit(int(target_id))
 
-                table.setRowCount(len(students))
+    def apply_theme(self, theme: ThemeTokens) -> None:
+        """Apply Warm Sand theme tokens across cards, headings, and table."""
+        card_qss = f"""
+            QFrame#surfaceCard {{
+                background-color: {theme.surface};
+                border: 1px solid {theme.border};
+                border-radius: {theme.radius_card}px;
+            }}
+        """
+        self.summary_card.setStyleSheet(card_qss)
+        self.table_card.setStyleSheet(card_qss)
 
-                for row, student in enumerate(students):
+        self.table_heading.setStyleSheet(
+            f"font-family: '{theme.font_serif}'; font-size: 18px; "
+            f"font-weight: bold; color: {theme.text_primary}; border: none;"
+        )
+        field_qss = (
+            f"color: {theme.text_secondary}; font-size: 13px; "
+            "font-weight: 600; border: none;"
+        )
+        self.month_label.setStyleSheet(field_qss)
+        self.batch_label.setStyleSheet(field_qss)
+        self.view_label.setStyleSheet(field_qss)
 
-                    values = [
-                        str(row + 1),
-                        student["student_name"],
-                        f'{student["attendance_percentage"]}%',
-                        str(student["absent_days"]),
-                        str(student["leave_days"]),
-                    ]
-
-                    for column, value in enumerate(values):
-
-                        item = QTableWidgetItem(value)
-                        item.setTextAlignment(Qt.AlignCenter)
-
-                        table.setItem(row, column, item)
-
-        except Exception as error:
-            QMessageBox.critical(
-                self,
-                "Ranking Error",
-                f"Could not load student rankings:\n{error}",
-            )
-
-
-    def refresh_reports(self):
-
-        self.load_student_report()
-        self.load_batch_report()
-        self.load_dashboard()
-        self.load_student_rankings()
+        muted_qss = (
+            f"color: {theme.text_muted}; font-size: 12px; border: none;"
+        )
+        self.summary_context_label.setStyleSheet(muted_qss)
+        self.table_count_label.setStyleSheet(muted_qss)
+        self.hint_label.setStyleSheet(muted_qss)
+        self.report_table.setStyleSheet(build_table_stylesheet(theme))
+        self.refresh_reports()

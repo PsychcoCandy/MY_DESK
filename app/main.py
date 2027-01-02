@@ -75,6 +75,8 @@ class MyDesk(QMainWindow):
         self.add_student_page_index = 6
         self.edit_student_page_index = 7
         self.student_profile_page_index = 8
+        self.attendance_page_index = 9
+        self.attendance_reports_page_index = 10
         self.current_page_index = 0
         self.navigation_history: list[int] = []
         self._has_navigated = False
@@ -138,6 +140,7 @@ class MyDesk(QMainWindow):
             ("tuition", "Tuition Manager", self.tuition_page_index),
             ("students", "Students", self.students_page_index),
             ("fees", "Fees", self.fees_page_index),
+            ("attendance", "Attendance", self.attendance_page_index),
             ("finance", "Finance Manager", self.finance_page_index),
         ]
 
@@ -190,6 +193,20 @@ class MyDesk(QMainWindow):
                     <path d="M8.5 8h7"/>
                     <path d="M8.5 12h7"/>
                     <path d="M8.5 15.5h4.5"/>
+                </svg>
+            """,
+
+            "attendance": """
+                <svg xmlns="http://www.w3.org/2000/svg"
+                    width="24" height="24" viewBox="0 0 24 24"
+                    fill="none" stroke="{stroke}"
+                    stroke-width="1.8" stroke-linecap="round"
+                    stroke-linejoin="round">
+                    <rect x="3" y="4" width="18" height="17" rx="2"/>
+                    <path d="M8 2v4"/>
+                    <path d="M16 2v4"/>
+                    <path d="M3 9h18"/>
+                    <path d="M9 15l2 2 4-4"/>
                 </svg>
             """,
 
@@ -315,6 +332,9 @@ class MyDesk(QMainWindow):
             self.open_payment_dashboard_from_home
         )
         self.home_page.open_attendance_requested.connect(
+            lambda: self.open_attendance_from_home(None)
+        )
+        self.home_page.open_attendance_batch_requested.connect(
             self.open_attendance_from_home
         )
         self.home_page.open_backup_requested.connect(
@@ -392,6 +412,22 @@ class MyDesk(QMainWindow):
             self.open_edit_student_page
         )
         self.pages.addWidget(self.student_profile_page)
+
+        # Page 9: Attendance
+        self.attendance_screen = AttendanceScreen()
+        self.attendance_screen.back_requested.connect(self.go_back)
+        self.attendance_screen.open_reports_requested.connect(
+            self.open_attendance_reports
+        )
+        self.pages.addWidget(self.attendance_screen)
+
+        # Page 10: Attendance Reports
+        self.attendance_reports_screen = AttendanceReportsScreen()
+        self.attendance_reports_screen.back_requested.connect(self.go_back)
+        self.attendance_reports_screen.open_student_requested.connect(
+            self.open_student_profile_page
+        )
+        self.pages.addWidget(self.attendance_reports_screen)
 
         main_layout.addWidget(self.sidebar)
         main_layout.addWidget(self.pages, 1)
@@ -831,13 +867,15 @@ class MyDesk(QMainWindow):
 
     def open_attendance_screen(self):
         """Open the attendance manager."""
-
-        dialog = AttendanceScreen(self)
-        dialog.exec()
+        self.attendance_screen.open_for_date_and_batch(
+            target_date=self.home_page._today_provider(),
+            batch_id=None,
+        )
+        self.navigate(self.attendance_page_index)
 
     def open_attendance_reports(self):
-        dialog = AttendanceReportsScreen(self)
-        dialog.exec()
+        self.attendance_reports_screen.load_data()
+        self.navigate(self.attendance_reports_page_index)
 
     def open_payment_dashboard(self):
         self.navigate(self.fees_page_index)
@@ -971,6 +1009,11 @@ class MyDesk(QMainWindow):
             self.student_profile_page_index,
         ):
             return self.students_page_index
+        if index in (
+            self.attendance_page_index,
+            self.attendance_reports_page_index,
+        ):
+            return self.attendance_page_index
         return index
 
     def _refresh_nav_icons(self, theme=None):
@@ -1005,10 +1048,17 @@ class MyDesk(QMainWindow):
     def open_payment_dashboard_from_home(self):
         self.navigate(self.fees_page_index)
 
-    def open_attendance_from_home(self):
-        dialog = AttendanceScreen(self)
-        dialog.exec()
-        self.home_page.refresh()
+    def open_attendance_from_home(self, batch_id: int | None = None):
+        target_batch_id = (
+            batch_id
+            if batch_id is not None
+            else self.home_page._preferred_attendance_batch_id
+        )
+        self.attendance_screen.open_for_date_and_batch(
+            target_date=self.home_page._today_provider(),
+            batch_id=target_batch_id,
+        )
+        self.navigate(self.attendance_page_index)
 
     def open_backup_from_home(self):
         dialog = BackupScreen(self)
@@ -1079,6 +1129,16 @@ class MyDesk(QMainWindow):
             and not self.student_form_page.isVisible()
         ):
             self.student_form_page.reload_batches()
+        elif (
+            index == self.attendance_page_index
+            and not self.attendance_screen.isVisible()
+        ):
+            self.attendance_screen.refresh()
+        elif (
+            index == self.attendance_reports_page_index
+            and not self.attendance_reports_screen.isVisible()
+        ):
+            self.attendance_reports_screen.load_data()
 
         active_index = self._active_sidebar_index(index)
         for button_index, button in self.nav_buttons.items():

@@ -114,6 +114,52 @@ def build_table_stylesheet(theme: ThemeTokens) -> str:
     """
 
 
+def build_calendar_stylesheet(theme: ThemeTokens) -> str:
+    """Return consistent QCalendarWidget styling using theme tokens."""
+    return f"""
+        QCalendarWidget QWidget {{
+            background-color: {theme.surface};
+            color: {theme.text_primary};
+        }}
+
+        QCalendarWidget QToolButton {{
+            background-color: {theme.surface_alt};
+            color: {theme.text_primary};
+            border: 1px solid {theme.border};
+            border-radius: {theme.radius_control}px;
+            padding: 4px 8px;
+        }}
+
+        QCalendarWidget QToolButton:hover {{
+            background-color: {theme.accent_soft};
+            color: {theme.accent_soft_text};
+        }}
+
+        QCalendarWidget QMenu {{
+            background-color: {theme.surface};
+            color: {theme.text_primary};
+            border: 1px solid {theme.border_strong};
+        }}
+
+        QCalendarWidget QSpinBox {{
+            background-color: {theme.input_bg};
+            color: {theme.text_primary};
+            border: 1px solid {theme.input_border};
+        }}
+
+        QCalendarWidget QAbstractItemView {{
+            background-color: {theme.surface};
+            color: {theme.text_primary};
+            selection-background-color: {theme.selection_bg};
+            selection-color: {theme.selection_text};
+        }}
+
+        QCalendarWidget QAbstractItemView:disabled {{
+            color: {theme.text_muted};
+        }}
+    """
+
+
 def build_app_stylesheet(theme: ThemeTokens) -> str:
     """Build the global Qt stylesheet from Warm Sand theme tokens."""
     chevron_path = _get_chevron_icon_path(theme.text_muted)
@@ -404,14 +450,14 @@ def build_app_stylesheet(theme: ThemeTokens) -> str:
             border: 1px solid {theme.input_focus};
         }}
 
-        QComboBox::drop-down {{
+        QComboBox::drop-down, QDateEdit::drop-down {{
             subcontrol-origin: padding;
             subcontrol-position: center right;
             border: none;
             width: 28px;
         }}
 
-        QComboBox::down-arrow {{
+        QComboBox::down-arrow, QDateEdit::down-arrow {{
             image: url({chevron_path});
             width: 12px;
             height: 12px;
