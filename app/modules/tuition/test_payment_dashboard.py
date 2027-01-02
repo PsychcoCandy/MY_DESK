@@ -208,25 +208,11 @@ def test_fees_page_is_fixed_themed_widget_with_accurate_data_and_filters(
             }
             assert table_hex <= allowed_hex
 
-        # Double-clicking row opens StudentProfile and refreshes Fees
+        # Double-clicking row emits open_student_requested(student_id)
         opened_profiles = []
-
-        class DummyProfile:
-            def __init__(self, student_id, parent=None):
-                opened_profiles.append(student_id)
-
-            def exec(self):
-                payment_service.record_payment(s1, 500, date.today().isoformat())
-                return 1
-
-        monkeypatch.setattr(
-            "app.modules.tuition.payment_dashboard.StudentProfile",
-            DummyProfile,
-        )
+        page.open_student_requested.connect(opened_profiles.append)
         page.open_student_profile(0, 0)
         assert opened_profiles == [s1]
-        assert page._summary_cards[1][2].text() == format_inr(3500)
-        assert page._summary_cards[2][2].text() == format_inr(500)
     finally:
         page.close()
         page.deleteLater()

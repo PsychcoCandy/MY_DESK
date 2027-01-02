@@ -15,6 +15,8 @@ from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtCore import Qt, QPropertyAnimation, QEasingCurve, QSize
 from PySide6.QtGui import QIcon
 from app.modules.tuition.student_form import StudentForm
+from app.modules.tuition.student_edit_form import StudentEditForm
+from app.modules.tuition.student_profile import StudentProfile
 from app.modules.tuition.bulk_fee_waiver import BulkFeeWaiver
 from app.database.backup_service import create_startup_backup
 from app.database.db import initialize_database
@@ -69,6 +71,10 @@ class MyDesk(QMainWindow):
         self.finance_page_index = 2
         self.settings_page_index = 3
         self.fees_page_index = 4
+        self.students_page_index = 5
+        self.add_student_page_index = 6
+        self.edit_student_page_index = 7
+        self.student_profile_page_index = 8
         self.current_page_index = 0
         self.navigation_history: list[int] = []
         self._has_navigated = False
@@ -130,6 +136,7 @@ class MyDesk(QMainWindow):
         navigation = [
             ("dashboard", "Home", self.home_page_index),
             ("tuition", "Tuition Manager", self.tuition_page_index),
+            ("students", "Students", self.students_page_index),
             ("fees", "Fees", self.fees_page_index),
             ("finance", "Finance Manager", self.finance_page_index),
         ]
@@ -157,6 +164,19 @@ class MyDesk(QMainWindow):
                     <path d="M2 9l10-5 10 5-10 5L2 9z"/>
                     <path d="M6 11v5c3 3 9 3 12 0v-5"/>
                     <path d="M22 9v6"/>
+                </svg>
+            """,
+
+            "students": """
+                <svg xmlns="http://www.w3.org/2000/svg"
+                    width="24" height="24" viewBox="0 0 24 24"
+                    fill="none" stroke="{stroke}"
+                    stroke-width="1.8" stroke-linecap="round"
+                    stroke-linejoin="round">
+                    <circle cx="9" cy="8" r="3.5"/>
+                    <path d="M2.5 20c0-3.5 2.9-6 6.5-6s6.5 2.5 6.5 6"/>
+                    <circle cx="17" cy="9" r="2.5"/>
+                    <path d="M17.5 14c2.4.4 4 2.3 4 5"/>
                 </svg>
             """,
 
@@ -335,7 +355,43 @@ class MyDesk(QMainWindow):
         # Page 4: Fees
         self.payment_dashboard = PaymentDashboard()
         self.payment_dashboard.back_requested.connect(self.go_back)
+        self.payment_dashboard.open_student_requested.connect(
+            self.open_student_profile_page
+        )
         self.pages.addWidget(self.payment_dashboard)
+
+        # Page 5: Students list
+        self.student_directory = StudentDirectory()
+        self.student_directory.back_requested.connect(self.go_back)
+        self.student_directory.add_student_requested.connect(
+            self.open_student_form
+        )
+        self.student_directory.open_student_requested.connect(
+            self.open_student_profile_page
+        )
+        self.pages.addWidget(self.student_directory)
+
+        # Page 6: Add Student
+        self.student_form_page = StudentForm()
+        self.student_form_page.back_requested.connect(self.go_back)
+        self.student_form_page.cancelled.connect(self.go_back)
+        self.student_form_page.saved.connect(self._on_student_added)
+        self.pages.addWidget(self.student_form_page)
+
+        # Page 7: Edit Student
+        self.student_edit_page = StudentEditForm()
+        self.student_edit_page.back_requested.connect(self.go_back)
+        self.student_edit_page.cancelled.connect(self.go_back)
+        self.student_edit_page.saved.connect(self._on_student_edited)
+        self.pages.addWidget(self.student_edit_page)
+
+        # Page 8: Student Profile
+        self.student_profile_page = StudentProfile()
+        self.student_profile_page.back_requested.connect(self.go_back)
+        self.student_profile_page.edit_requested.connect(
+            self.open_edit_student_page
+        )
+        self.pages.addWidget(self.student_profile_page)
 
         main_layout.addWidget(self.sidebar)
         main_layout.addWidget(self.pages, 1)
@@ -442,15 +498,31 @@ class MyDesk(QMainWindow):
         content_layout.addWidget(add_button)
         content_layout.addStretch()
 
-        # Student directory
-        self.student_directory = StudentDirectory()
-
+        # Student directory link card
         directory_card = QFrame()
         directory_card.setObjectName("moduleCard")
 
         directory_layout = QVBoxLayout(directory_card)
         directory_layout.setContentsMargins(25, 25, 25, 25)
-        directory_layout.addWidget(self.student_directory)
+        directory_layout.setSpacing(12)
+
+        directory_title = QLabel("Student Directory")
+        directory_title.setObjectName("cardTitle")
+
+        directory_subtitle = QLabel(
+            "Browse all students, filter by batch or status, "
+            "and open individual profiles."
+        )
+        directory_subtitle.setObjectName("cardDescription")
+
+        directory_button = QPushButton("Open Students List")
+        directory_button.setObjectName("primaryButton")
+        directory_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        directory_button.clicked.connect(self.open_students_list)
+
+        directory_layout.addWidget(directory_title)
+        directory_layout.addWidget(directory_subtitle)
+        directory_layout.addWidget(directory_button)
 
 
         # Attendance manager
@@ -729,11 +801,33 @@ class MyDesk(QMainWindow):
         return page
 
 
-    def open_student_form(self):
-        dialog = StudentForm(self)
+    def open_students_list(self):
+        self.navigate(self.students_page_index)
 
-        if dialog.exec():
-            self.student_directory.refresh()
+    def open_student_form(self):
+        self.student_form_page.reset_form()
+        self.navigate(self.add_student_page_index)
+
+    def open_student_profile_page(self, student_id: int):
+        self.student_profile_page.load_student(student_id)
+        self.navigate(self.student_profile_page_index)
+
+    def open_edit_student_page(self, student_id: int):
+        self.student_edit_page.load_student(student_id)
+        self.navigate(self.edit_student_page_index)
+
+    def _on_student_added(self, _student_id: int):
+        if (
+            self.navigation_history
+            and self.navigation_history[-1] == self.students_page_index
+        ):
+            self.navigation_history.pop()
+        self.student_directory.refresh()
+        self.navigate(self.students_page_index, record_history=False)
+
+    def _on_student_edited(self, _student_id: int):
+        self.student_directory.refresh()
+        self.go_back()
 
     def open_attendance_screen(self):
         """Open the attendance manager."""
@@ -869,14 +963,24 @@ class MyDesk(QMainWindow):
         self.setStyleSheet(build_app_stylesheet(theme))
         self._refresh_nav_icons(theme)
 
+    def _active_sidebar_index(self, index: int) -> int:
+        if index in (
+            self.students_page_index,
+            self.add_student_page_index,
+            self.edit_student_page_index,
+            self.student_profile_page_index,
+        ):
+            return self.students_page_index
+        return index
+
     def _refresh_nav_icons(self, theme=None):
         if theme is None:
             theme = get_theme()
 
-        index = self.current_page_index
+        active_index = self._active_sidebar_index(self.current_page_index)
 
         for button_index, button in self.nav_buttons.items():
-            is_active = button_index == index
+            is_active = button_index == active_index
             icon_key, _name = self.nav_button_data[button_index]
             icon_color = (
                 theme.sidebar_icon_active if is_active else theme.sidebar_icon
@@ -884,7 +988,7 @@ class MyDesk(QMainWindow):
             svg = self.nav_svg_data[icon_key].replace("{stroke}", icon_color)
             button.setIcon(self.create_svg_icon(svg))
 
-        is_settings_active = index == self.settings_page_index
+        is_settings_active = active_index == self.settings_page_index
         settings_icon_color = (
             theme.sidebar_icon_active
             if is_settings_active
@@ -896,10 +1000,7 @@ class MyDesk(QMainWindow):
         self.settings_button.setIcon(self.create_svg_icon(settings_svg))
 
     def open_student_form_from_home(self):
-        dialog = StudentForm(self)
-        if dialog.exec():
-            self.student_directory.refresh()
-            self.home_page.refresh()
+        self.open_student_form()
 
     def open_payment_dashboard_from_home(self):
         self.navigate(self.fees_page_index)
@@ -962,14 +1063,31 @@ class MyDesk(QMainWindow):
             and not self.payment_dashboard.isVisible()
         ):
             self.payment_dashboard.refresh()
+        elif (
+            index == self.students_page_index
+            and not self.student_directory.isVisible()
+        ):
+            self.student_directory.refresh()
+        elif (
+            index == self.student_profile_page_index
+            and not self.student_profile_page.isVisible()
+            and self.student_profile_page.student_id is not None
+        ):
+            self.student_profile_page.refresh()
+        elif (
+            index == self.add_student_page_index
+            and not self.student_form_page.isVisible()
+        ):
+            self.student_form_page.reload_batches()
 
+        active_index = self._active_sidebar_index(index)
         for button_index, button in self.nav_buttons.items():
-            is_active = button_index == index
+            is_active = button_index == active_index
             button.setProperty("active", is_active)
             button.style().unpolish(button)
             button.style().polish(button)
 
-        is_settings_active = index == self.settings_page_index
+        is_settings_active = active_index == self.settings_page_index
         self.settings_button.setProperty("active", is_settings_active)
         self.settings_button.style().unpolish(self.settings_button)
         self.settings_button.style().polish(self.settings_button)

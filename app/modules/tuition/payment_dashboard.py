@@ -21,7 +21,6 @@ from PySide6.QtWidgets import (
 
 from app.modules.tuition.payment_service import get_payment_dashboard_data
 from app.modules.tuition.record_payment_dialog import RecordPaymentDialog
-from app.modules.tuition.student_profile import StudentProfile
 from app.ui.components import PageHeader
 from app.ui.formatting import format_inr
 from app.ui.styles import build_table_stylesheet
@@ -32,6 +31,7 @@ class PaymentDashboard(QWidget):
     """Fixed Warm Sand Fees page inside the MY DESK page router."""
 
     back_requested = Signal()
+    open_student_requested = Signal(int)
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
@@ -265,9 +265,7 @@ class PaymentDashboard(QWidget):
         if student_id is None:
             return
 
-        dialog = StudentProfile(student_id, self)
-        dialog.exec()
-        self.load_dashboard()
+        self.open_student_requested.emit(int(student_id))
 
     def open_record_payment_dialog(self) -> None:
         """Open a small popup dialog to record a payment for a student."""

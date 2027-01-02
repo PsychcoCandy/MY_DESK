@@ -1,178 +1,84 @@
+"""Add Student page (StudentForm) inside the MY DESK page router."""
 
-from PySide6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QLabel,
-    QLineEdit, QDateEdit, QPushButton,
-    QMessageBox, QFormLayout
+from __future__ import annotations
+
+from PySide6.QtCore import QDate
+from PySide6.QtWidgets import QDateEdit, QFrame, QFormLayout, QMessageBox, QWidget
+
+from app.modules.tuition.batch_service import (
+    assign_student_to_batch,
+    list_batches,
 )
-from PySide6.QtCore import QDate, Qt
-
+from app.modules.tuition.student_form_base import BaseStudentFormPage
 from app.modules.tuition.student_service import (
     find_duplicate_students,
     register_student,
 )
-from app.ui.components import AmountLineEdit, parse_amount_text
+from app.ui.components import parse_amount_text
 
 
-class StudentForm(QDialog):
+class StudentForm(BaseStudentFormPage):
+    """Fixed Warm Sand page for registering a new student."""
 
-    def __init__(self, parent=None):
-        super().__init__(parent)
-
-        self.setWindowTitle("Add New Student")
-        self.setMinimumWidth(480)
-
-        self.setStyleSheet("""
-            QDialog {
-                background-color: #172235;
-            }
-            QLabel {
-                color: #E5E7EB;
-                font-size: 13px;
-            }
-            QLineEdit, QSpinBox, QDateEdit {
-                background-color: #26364D;
-                color: white;
-                border: 1px solid #40536D;
-                border-radius: 6px;
-                padding: 9px;
-                min-height: 22px;
-            }
-            QPushButton {
-                background-color: #356CCB;
-                color: white;
-                border: none;
-                border-radius: 7px;
-                padding: 10px 18px;
-                font-weight: bold;
-            }
-            QPushButton:hover {
-                background-color: #477FDF;
-            }
-            QPushButton#cancelButton {
-                background-color: #344256;
-            }
-        """)
-
-        self.build_form()
-
-    def build_form(self):
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(25, 25, 25, 25)
-        layout.setSpacing(18)
-
-        heading = QLabel("Register a Student")
-        heading.setStyleSheet(
-            "font-size: 22px; font-weight: bold; color: white;"
+    def __init__(self, parent: QWidget | None = None):
+        super().__init__(
+            title="Add Student",
+            subtitle=(
+                "Register a new student, set their monthly fee, "
+                "and optionally assign a batch."
+            ),
+            save_button_text="Save Student",
+            parent=parent,
         )
+        self.reset_form()
 
-        subtitle = QLabel(
-            "Enter the student's details below."
-        )
-        subtitle.setStyleSheet("color: #94A3B8;")
-
-        layout.addWidget(heading)
-        layout.addWidget(subtitle)
-
-        form = QFormLayout()
-        form.setSpacing(13)
-
-        self.name_input = QLineEdit()
-        self.name_input.setPlaceholderText("Student's full name")
-
-        self.class_input = QLineEdit()
-        self.class_input.setPlaceholderText("e.g. Class 8")
-
-        self.school_input = QLineEdit()
-        self.school_input.setPlaceholderText("School name")
-
-        self.subjects_input = QLineEdit()
-        self.subjects_input.setPlaceholderText(
-            "e.g. English, Mathematics, Science"
-        )
-
-        self.phone_input = QLineEdit()
-        self.phone_input.setPlaceholderText("Phone number (optional)")
-
-        self.fee_input = AmountLineEdit(
-            placeholder="Amount in ₹",
-            parent=self,
-        )
-
-        self.joining_date_input = QDateEdit()
+    def _build_joining_date_row(
+        self,
+        card: QFrame,
+        form: QFormLayout,
+    ) -> None:
+        self.joining_date_input = QDateEdit(card)
         self.joining_date_input.setCalendarPopup(True)
-
-        self.joining_date_input.calendarWidget().setStyleSheet("""
-            QCalendarWidget QWidget {
-                background-color: #172033;
-                color: #F1F5F9;
-            }
-
-            QCalendarWidget QToolButton {
-                background-color: #263449;
-                color: white;
-                padding: 5px;
-                border: none;
-            }
-
-            QCalendarWidget QToolButton:hover {
-                background-color: #356CCB;
-            }
-
-            QCalendarWidget QSpinBox {
-                background-color: #263449;
-                color: white;
-            }
-
-            QCalendarWidget QAbstractItemView {
-                background-color: #172033;
-                color: #F1F5F9;
-                selection-background-color: #356CCB;
-                selection-color: white;
-            }
-        """)
-
         self.joining_date_input.setDisplayFormat("dd MMM yyyy")
         self.joining_date_input.setDate(QDate.currentDate())
+        self.joining_date_input.setMinimumHeight(34)
+        self._register_calendar_edit(self.joining_date_input)
+        self._add_form_row(form, "Joining date", self.joining_date_input)
 
-        form.addRow("Student name *", self.name_input)
-        form.addRow("Class", self.class_input)
-        form.addRow("School", self.school_input)
-        form.addRow("Subjects *", self.subjects_input)
-        form.addRow("Phone", self.phone_input)
-        form.addRow("Monthly fee (₹)", self.fee_input)
-        form.addRow("Joining date", self.joining_date_input)
+    def reload_batches(self) -> None:
+        """Reload active batches into the batch selector."""
+        batches = list_batches(active_only=True)
+        self._batches_by_id = {batch["id"]: batch for batch in batches}
 
-        layout.addLayout(form)
+        current_selection = self.batch_combo.currentData()
+        self.batch_combo.clear()
+        self.batch_combo.addItem("No batch assigned", None)
+        for batch in batches:
+            self.batch_combo.addItem(batch["name"], batch["id"])
 
-        note = QLabel("* Required fields")
-        note.setStyleSheet("color: #94A3B8; font-size: 11px;")
-        layout.addWidget(note)
+        idx = self.batch_combo.findData(current_selection)
+        self.batch_combo.setCurrentIndex(idx if idx >= 0 else 0)
+        self._on_batch_selection_changed()
 
-        buttons = QHBoxLayout()
+    def reset_form(self) -> None:
+        """Clear all inputs to defaults for a new student entry."""
+        self.name_input.clear()
+        self.class_input.clear()
+        self.school_input.clear()
+        self.subjects_input.clear()
+        self.phone_input.clear()
+        self.fee_input.clear()
+        self.joining_date_input.setDate(QDate.currentDate())
+        self.reload_batches()
+        self.batch_combo.setCurrentIndex(0)
 
-        cancel_button = QPushButton("Cancel")
-        cancel_button.setObjectName("cancelButton")
-        cancel_button.clicked.connect(self.reject)
+    def _on_save_clicked(self) -> None:
+        self.save_student()
 
-        save_button = QPushButton("Save Student")
-        save_button.clicked.connect(self.save_student)
-
-        buttons.addStretch()
-        buttons.addWidget(cancel_button)
-        buttons.addWidget(save_button)
-
-        layout.addLayout(buttons)
-
-    def save_student(self):
-        subjects = [
-            subject.strip()
-            for subject in self.subjects_input.text().split(",")
-            if subject.strip()
-        ]
-
-        joining_date = (
-            self.joining_date_input.date().toString("yyyy-MM-dd")
-        )
+    def save_student(self) -> int | None:
+        """Validate inputs, save the new student, and emit saved(student_id)."""
+        subjects = self._parse_subjects()
+        joining_date = self.joining_date_input.date().toString("yyyy-MM-dd")
 
         if subjects and find_duplicate_students(
             self.name_input.text(),
@@ -191,7 +97,7 @@ class StudentForm(QDialog):
                 QMessageBox.StandardButton.Yes,
             )
             if confirmation != QMessageBox.StandardButton.Yes:
-                return
+                return None
 
         try:
             monthly_fee = parse_amount_text(
@@ -209,27 +115,44 @@ class StudentForm(QDialog):
                 monthly_fee=monthly_fee,
                 joining_date=joining_date,
             )
-
         except ValueError as error:
             QMessageBox.warning(
                 self,
                 "Invalid Information",
-                str(error)
+                str(error),
             )
-            return
-
+            return None
         except Exception as error:
             QMessageBox.critical(
                 self,
                 "Registration Failed",
-                f"Could not save the student.\n\n{error}"
+                f"Could not save the student.\n\n{error}",
             )
-            return
+            return None
+
+        selected_batch_id = self.batch_combo.currentData()
+        if selected_batch_id is not None:
+            try:
+                assign_student_to_batch(
+                    student_id,
+                    selected_batch_id,
+                    joining_date,
+                )
+            except Exception as error:
+                QMessageBox.warning(
+                    self,
+                    "Batch Assignment Warning",
+                    (
+                        f"Student saved (ID: {student_id}), "
+                        f"but batch assignment failed:\n{error}"
+                    ),
+                )
 
         QMessageBox.information(
             self,
             "Student Registered",
-            f"Student registered successfully!\nStudent ID: {student_id}"
+            f"Student registered successfully!\nStudent ID: {student_id}",
         )
-
-        self.accept()
+        self.reset_form()
+        self.saved.emit(student_id)
+        return student_id
