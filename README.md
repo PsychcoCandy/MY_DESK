@@ -1,86 +1,48 @@
 # MY DESK — Personal Management System
 
-**MY DESK** is a free Windows desktop application built with Python, PySide6, and SQLite.
+**MY DESK** is a free, offline-first Windows desktop application built with Python, PySide6, and SQLite for individual tutors and small tuition centres. It brings two managers together in one place: **Tuition Manager** and **Finance Manager**.
 
-It provides a simple, practical way to manage tuition students, payments, batches, attendance, and records without relying on spreadsheets.
+## Current Version
 
-## Version 1.1
+The latest released version is **V1.1.0** (from `app/version.py`). **V1.2** is currently in progress on `develop/v1.2`, introducing the Warm Sand redesign, Light / Dark / System themes, and the new Home page.
 
-MY DESK V1.1 combines tuition management and personal finance management in one offline-first desktop app, along with application settings and automatic startup backups.
+## Version History
+
+- **V1.0:** Tuition Manager, student records, fee management, batch management, attendance, dashboards, and backup and restore.
+- **V1.1 (Released):** Finance Manager with accounts, transfers, income and expense transactions, recycle bin, investments, dashboard, and monthly/yearly reports. Fee fixes (advance payments, missed months), duplicate and date validation, safer backup and restore, and startup backup.
+- **V1.2 (In Progress):** Full UI redesign with the Warm Sand look, Light / Dark / System themes (`Settings > Appearance`), a new Home page with quick actions, and moving from popup windows to pages.
 
 ## Features
 
+### Home Page
+- Time-of-day greeting (`Good morning`, `Good afternoon`, `Good evening`) with today's date underneath.
+- Four quick-action buttons: **+ Add student**, **+ Record payment**, **+ Mark attendance**, and **+ Add transaction**.
+- **Tuition** and **Finance** summary cards:
+  - Tuition shows active student and batch counts, **Expected** (Net Fees), **Collected**, **Outstanding**, and this month's **Attendance** percentage. Tuition fee totals on Home are **all-time** and match the Fees screen (Payment Dashboard).
+  - Finance shows active account and investment counts along with this month's **Earning**, **Expense**, **Savings**, and **Transactions** count (excluding own-account transfers).
+- **Needs your attention:** Highlights up to three items (unpaid fees, unmarked attendance for today's scheduled batches, or missing/old backups), or shows an `"All caught up"` message when nothing is pending.
+- **This week:** Lists the next four days with today highlighted, showing scheduled batches, holidays, and teacher leave from the calendar.
+
 ### Tuition Manager
-
-#### Student Management
-- Register new students.
-- View, search, and edit student records.
-- Manage active and inactive students.
-- View individual student profiles and payment history.
-
-#### Fee Management
-- Track monthly tuition fees.
-- Record student payments.
-- Manage outstanding dues.
-- Handle advance payments and credit.
-- Apply individual and bulk fee waivers.
-- View payment history and fee summaries.
-
-#### Batch Management
-- Create and manage batches.
-- Assign students to batches.
-- Transfer students between batches.
-- Configure batch schedules.
-- Track schedule changes and assignment history.
-
-#### Attendance Management
-- Record student attendance.
-- Manage holidays and class cancellations.
-- Generate student attendance reports.
-- View batch attendance reports and rankings.
-- Monitor attendance statistics.
-
-#### Dashboards and Reports
-- Attendance dashboard.
-- Payment dashboard.
-- Fee collection and outstanding summaries.
-- Student payment summaries.
-
-#### Backup and Restore
-- Automatic daily backup at startup (before database migrations), keeping the newest 10 backups.
-- Create database backups manually.
-- View available backups and the backup folder path.
-- Restore data from a verified MY DESK backup.
-- Automatically create a safety backup before restoring.
+- **Student Management:** Register, view, search, edit, and activate/deactivate students, with individual profiles and payment history.
+- **Fee Management:** Track monthly tuition fees, record payments, handle advance credit and carried-over dues, apply individual or bulk fee waivers, and view payment summaries.
+- **Batch Management:** Create batches, assign or transfer students while keeping assignment history, and manage weekly schedules.
+- **Attendance & Calendar:** Record daily attendance by batch, manage holidays, teacher leave, and batch cancellations, and view student/batch attendance reports and rankings.
+- **Backup & Restore:** Automatic daily backup at startup (keeping the newest 10 backups), manual backups, integrity verification before restoring, and automatic safety backups before restore.
 
 ### Finance Manager
+- **Accounts & Transfers:** Create and manage cash and bank accounts, track balances, and transfer funds between own accounts without counting transfers as income or expense.
+- **Transactions & Recycle Bin:** Record and edit income and expense transactions (preventing negative account balances) and soft-delete or restore entries from the Recycle Bin.
+- **Investments:** Track stocks, mutual funds, fixed deposits, and other holdings with purchases, sales, manual valuations, and realized profit/loss.
+- **Dashboards & Reports:** Financial Position, Available Balance, Investment Value, monthly/yearly income, expense, and savings summaries, annual charts, and category breakdowns.
 
-#### Account Management
-- Create and manage cash and bank accounts.
-- Track individual account balances and active/inactive status.
-
-#### Transactions & Recycle Bin
-- Record income and expense transactions linked to accounts.
-- Prevent expenses that would make an account balance negative.
-- Edit transactions or soft-delete and restore them from the Recycle Bin.
-
-#### Transfers
-- Transfer funds between accounts while preserving non-negative balances.
-- Edit, delete, and restore transfer records.
-
-#### Investments
-- Track stocks, mutual funds, fixed deposits, and other holdings.
-- Record purchases, sales, and manual valuations.
-- Automatically calculate holdings value and realized profit/loss.
-
-#### Dashboards and Reports
-- Financial Position, Available Balance, Investment Value, and realized profit/loss cards.
-- Monthly and yearly income, expense, and savings summaries.
-- Yearly category breakdowns including realized investment profits.
+### Themes
+- Built around the **Warm Sand** palette with **Light**, **Dark**, and **System** (Windows color-scheme matching) modes.
+- Switch themes live in **Settings > Appearance** (initial default is `dark` unless changed).
 
 ### Workspace & Settings
-- Collapsible sidebar navigation across Dashboard, Tuition Manager, Finance Manager, and Settings.
-- Settings page to configure the startup page, inspect database location and size, and open Backup & Restore.
+- Collapsible sidebar navigation across **Home**, **Tuition Manager**, **Finance Manager**, and **Settings**.
+- **Settings** page to switch appearance (`Light`, `Dark`, `System`), pick the startup page, inspect database location and size, and open Backup & Restore.
 
 ## Installation
 
@@ -101,9 +63,9 @@ For the installed Windows application, the database is stored in:
 
 `%LOCALAPPDATA%\MY_DESK\my_desk.db`
 
-Backup files are stored in the application's `backups` directory.
+When running from source, the database is stored under `data/my_desk.db`, and backups are stored in `backups/` inside the active data directory.
 
-The database is stored locally on the computer. Users should create regular backups and keep copies of important backups in a separate safe location.
+The database is stored locally on your computer. Create regular backups and keep copies of important backups in a separate safe location.
 
 ## Technology Stack
 
@@ -112,6 +74,7 @@ The database is stored locally on the computer. Users should create regular back
 | Python | Main programming language |
 | PySide6 | Desktop graphical interface |
 | SQLite | Local database |
+| Matplotlib | Finance annual charts |
 | pytest | Automated testing |
 | PyInstaller | Windows executable packaging |
 | Inno Setup | Windows installer creation |
@@ -169,11 +132,20 @@ python -m app.main
 
 ## Running Tests
 
-Run the automated test suite:
+Run the automated test suite from the project root (with `.venv` activated):
 
 ```powershell
 python -m pytest
 ```
+
+The current test suite passes with **731 passed** tests (plus 39 subtests).
+
+## Branch Flow
+
+- `master`: Stable production branch.
+- `release/vX.Y`: Shipped release branches (for example, `release/v1.0` and `release/v1.1`).
+- `develop/vX.Y`: Work in progress for an upcoming release (for example, `develop/v1.2`).
+- `feature/*`: Focused branches for single tasks (for example, `feature/theme-system` and `feature/home-page`).
 
 ## Building the Windows Application
 
@@ -191,11 +163,7 @@ Example build command:
 python -m PyInstaller --noconfirm --clean --onefile --windowed --name MY_DESK --icon my_desk_icon.ico --add-data "my_desk_icon.ico;." --paths . app\main.py
 ```
 
-The installer script is provided as:
-
-`MY_DESK_V1.1.iss`
-
-It can be opened and compiled using Inno Setup 7.
+The current installer script in the repository is `MY_DESK_V1.1.iss`, which can be opened and compiled using Inno Setup 7. (The earlier installer filename `MY_DESK_V1.0.iss` applied to V1.0 only.)
 
 ## Project Structure
 
@@ -204,14 +172,33 @@ MY_DESK/
 │
 ├── app/
 │   ├── database/
-│   │   ├── db.py
+│   │   ├── __init__.py
 │   │   ├── backup_service.py
-│   │   └── test_backup_service.py
+│   │   ├── database_check.py
+│   │   ├── db.py
+│   │   ├── test_backup_service.py
+│   │   └── test_database_migrations.py
 │   │
 │   ├── modules/
 │   │   ├── finance/
+│   │   ├── home/
 │   │   ├── settings/
 │   │   └── tuition/
+│   │
+│   ├── ui/
+│   │   ├── components/
+│   │   │   ├── __init__.py
+│   │   │   ├── attention_row.py
+│   │   │   ├── module_card.py
+│   │   │   ├── quick_action_bar.py
+│   │   │   ├── stat_card.py
+│   │   │   └── week_row.py
+│   │   ├── __init__.py
+│   │   ├── formatting.py
+│   │   ├── styles.py
+│   │   ├── theme.py
+│   │   ├── test_formatting.py
+│   │   └── test_theme.py
 │   │
 │   ├── main.py
 │   ├── startup.py
@@ -228,12 +215,7 @@ MY_DESK/
 └── README.md
 ```
 
-Generated databases, backups, and build artifacts are excluded from Git version control.
-
-## Development Roadmap
-
-- **V1.0:** Tuition Manager, student records, fee management, batch management, attendance, dashboards, and backup/restore.
-- **V1.1 (Released):** Finance Manager (accounts, transactions, transfers, investments, recycle bin), Settings page, automatic startup backup, collapsible sidebar, and reliability fixes.
+Generated databases, backups, build folders (`build/`, `dist/`, `Output/`), and `.venv/` are excluded from Git version control via `.gitignore`.
 
 ## License
 
