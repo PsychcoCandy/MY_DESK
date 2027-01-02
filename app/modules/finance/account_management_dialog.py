@@ -16,6 +16,8 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt
 
 from app.modules.finance import account_service
+from app.ui.styles import build_app_stylesheet
+from app.ui.theme import get_theme
 
 
 class AccountManagementDialog(QDialog):
@@ -27,18 +29,15 @@ class AccountManagementDialog(QDialog):
         self.setModal(True)
 
         self.setup_ui()
+        self.setStyleSheet(build_app_stylesheet(get_theme()))
 
 
     def setup_ui(self):
         main_layout = QVBoxLayout(self)
 
         heading = QLabel("Manage Your Accounts")
-        heading.setStyleSheet("""
-            font-size: 22px;
-            font-weight: bold;
-            color: #E5E7EB;
-            border: none;
-        """)
+        heading.setObjectName("sectionHeading")
+        heading.setStyleSheet("font-size: 22px;")
 
         main_layout.addWidget(heading)
 
@@ -60,51 +59,18 @@ class AccountManagementDialog(QDialog):
         main_layout.addLayout(form_layout)
 
         self.create_button = QPushButton("Create Account")
+        self.create_button.setObjectName("primaryButton")
         self.create_button.clicked.connect(self.create_account)
 
         main_layout.addWidget(self.create_button)        
 
         accounts_heading = QLabel("Your Accounts")
-        accounts_heading.setStyleSheet("""
-            font-size: 18px;
-            font-weight: bold;
-            color: #E5E7EB;
-            border: none;
-        """)
+        accounts_heading.setObjectName("sectionHeading")
+        accounts_heading.setStyleSheet("font-size: 18px;")
 
         main_layout.addWidget(accounts_heading)
 
         self.accounts_table = QTableWidget()
-
-        self.accounts_table.setStyleSheet("""
-            QTableWidget {
-                background-color: #1E293B;
-                color: #E5E7EB;
-                gridline-color: #475569;
-                border: 1px solid #475569;
-                border-radius: 8px;
-                alternate-background-color: #263449;
-            }
-
-            QTableWidget::item {
-                color: #E5E7EB;
-                padding: 8px;
-                border-bottom: 1px solid #334155;
-            }
-
-            QTableWidget::item:selected {
-                background-color: #356CCB;
-                color: white;
-            }
-
-            QHeaderView::section {
-                background-color: #172235;
-                color: white;
-                padding: 10px;
-                border: 1px solid #475569;
-                font-weight: bold;
-            }
-        """)
 
         self.accounts_table.setColumnCount(5)
         self.accounts_table.setHorizontalHeaderLabels([
@@ -130,7 +96,9 @@ class AccountManagementDialog(QDialog):
         action_layout = QHBoxLayout()
 
         self.edit_button = QPushButton("Edit Selected")
+        self.edit_button.setObjectName("secondaryButton")
         self.toggle_button = QPushButton("Activate / Deactivate")
+        self.toggle_button.setObjectName("secondaryButton")
 
         self.edit_button.clicked.connect(self.edit_account)
         self.toggle_button.clicked.connect(self.toggle_account_status)
@@ -282,8 +250,9 @@ class AccountManagementDialog(QDialog):
             str(account["opening_balance"])
         )
 
+        theme = get_theme()
         self.create_button.setStyleSheet(
-            "background-color: #D97706; color: white;"
+            f"background-color: {theme.warn}; color: {theme.accent_text};"
         )
 
         self.editing_account_id = account["id"]
@@ -324,6 +293,7 @@ class AccountManagementDialog(QDialog):
 
             self.create_button.clicked.disconnect()
             self.create_button.setText("Create Account")
+            self.create_button.setStyleSheet("")
             self.create_button.clicked.connect(self.create_account)
 
             self.load_accounts()

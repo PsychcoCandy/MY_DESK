@@ -28,6 +28,8 @@ from pathlib import Path
 from app.modules.finance.finance_dashboard import FinanceDashboard
 from app.modules.settings.settings_page import SettingsPage
 from app.modules.settings.settings_service import get_setting
+from app.ui.styles import build_app_stylesheet
+from app.ui.theme import get_theme, get_theme_manager
 from app.startup import (
     generate_startup_monthly_dues,
     run_startup_repairs,
@@ -37,7 +39,7 @@ from app.version import APP_VERSION
 
 
 class MyDesk(QMainWindow):
-    def __init__(self):
+    def __init__(self, load_theme: bool = True):
         super().__init__()
 
         if getattr(sys, "frozen", False):
@@ -52,97 +54,23 @@ class MyDesk(QMainWindow):
         self.setMinimumSize(1050, 680)
         self.resize(1200, 760)
 
-        self.setStyleSheet("""
-            QMainWindow {
-                background-color: #101827;
-            }
-            QWidget {
-                color: #E5E7EB;
-                font-family: 'Segoe UI';
-            }
-            QFrame#sidebar {
-                background-color: #172235;
-                border: none;
-            }
-            QLabel#brand {
-                font-size: 25px;
-                font-weight: bold;
-                color: #FFFFFF;
-            }
-            QLabel#tagline {
-                color: #8492A6;
-                font-size: 10px;
-                letter-spacing: 2px;
-            }
-            QPushButton#navButton {
-                background-color: transparent;
-                color: #AAB7C9;
-                border: none;
-                border-radius: 8px;
-                padding: 13px 0px 13px 9px;
-                text-align: left;
-                font-size: 14px;
-            }
-            QPushButton#navButton:hover {
-                background-color: #202A38;
-                color: white;
-            }
-            QPushButton#navButton[active="true"] {
-                background-color: #29466F;
-                color: white;
-                font-weight: bold;
-            }
-
-            QPushButton#navButton[collapsed="true"] {
-                text-align: left;
-                padding: 12px 0px 12px 9px;
-            }
-
-            QLabel#pageTitle {
-                font-size: 28px;
-                font-weight: bold;
-                color: white;
-            }
-            QLabel#muted {
-                color: #94A3B8;
-                font-size: 13px;
-            }
-            QFrame#moduleCard {
-                background-color: #1B293D;
-                border: 1px solid #30415A;
-                border-radius: 14px;
-            }
-            QLabel#cardTitle {
-                font-size: 19px;
-                font-weight: bold;
-                color: white;
-            }
-            QLabel#cardDescription {
-                color: #9AAAC0;
-                font-size: 13px;
-            }
-            QPushButton#openButton {
-                background-color: #356CCB;
-                color: white;
-                border: none;
-                border-radius: 7px;
-                padding: 10px 18px;
-                font-weight: bold;
-            }
-            QPushButton#openButton:hover {
-                background-color: #477FDF;
-            }
-        """)
+        self.theme_manager = get_theme_manager()
+        if load_theme:
+            self.theme_manager.load_from_settings()
 
         self.sidebar_expanded = True
         self.sidebar_expanded_width = 208
         self.sidebar_collapsed_width = 56
         self.sidebar_animation = None
+        self.current_page_index = 0
 
         self.build_interface()
+        self.apply_theme(self.theme_manager.current_theme)
+        self.theme_manager.theme_changed.connect(self.apply_theme)
 
     def build_interface(self):
         central = QWidget()
+        central.setObjectName("pageCanvas")
         self.setCentralWidget(central)
 
         main_layout = QHBoxLayout(central)
@@ -163,22 +91,11 @@ class MyDesk(QMainWindow):
         side_layout.setSpacing(12)
 
         self.sidebar_toggle_button = QPushButton("☰")
+        self.sidebar_toggle_button.setObjectName("sidebarToggle")
         self.sidebar_toggle_button.setFixedSize(40, 40)
         self.sidebar_toggle_button.setCursor(
             Qt.CursorShape.PointingHandCursor
         )
-        self.sidebar_toggle_button.setStyleSheet("""
-            QPushButton {
-                background-color: transparent;
-                color: white;
-                border: none;
-                font-size: 24px;
-                border-radius: 8px;
-            }
-            QPushButton:hover {
-                background-color: #26364D;
-            }
-        """)
         self.sidebar_toggle_button.clicked.connect(self.toggle_sidebar)
 
         self.brand_label = QLabel("MY DESK")
@@ -350,16 +267,12 @@ class MyDesk(QMainWindow):
 
         finance_scroll = QScrollArea()
         finance_scroll.setWidgetResizable(True)
-        finance_scroll.setStyleSheet("""
-            QScrollArea {
-                background-color: #0F172A;
-                border: none;
-            }
-        """)
-
-        finance_scroll.viewport().setStyleSheet("""
-            background-color: #0F172A;
-        """)
+        finance_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        finance_scroll.viewport().setObjectName("pageCanvas")
+        finance_scroll.viewport().setAttribute(
+            Qt.WidgetAttribute.WA_StyledBackground,
+            True,
+        )
 
         finance_scroll.setWidget(self.finance_dashboard)
 
@@ -389,6 +302,8 @@ class MyDesk(QMainWindow):
 
     def create_dashboard(self):
         page = QWidget()
+        page.setObjectName("pageCanvas")
+        page.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         layout = QVBoxLayout(page)
         layout.setContentsMargins(40, 35, 40, 35)
         layout.setSpacing(18)
@@ -454,9 +369,7 @@ class MyDesk(QMainWindow):
         layout.setSpacing(14)
 
         number_label = QLabel(number)
-        number_label.setStyleSheet(
-            "color: #69A2FF; font-size: 13px; font-weight: bold;"
-        )
+        number_label.setObjectName("cardIndex")
 
         title_label = QLabel(title)
         title_label.setObjectName("cardTitle")
@@ -521,21 +434,18 @@ class MyDesk(QMainWindow):
         scroll_area = QScrollArea()
         scroll_area.setWidgetResizable(True)
         scroll_area.setFrameShape(QFrame.Shape.NoFrame)
-        scroll_area.setStyleSheet("""
-            QScrollArea {
-                background-color: #0F172A;
-                border: none;
-            }
-
-            QScrollArea > QWidget > QWidget {
-                background-color: #0F172A;
-            }
-        """)
+        scroll_area.viewport().setObjectName("pageCanvas")
+        scroll_area.viewport().setAttribute(
+            Qt.WidgetAttribute.WA_StyledBackground,
+            True,
+        )
 
         content_widget = QWidget()
-        content_widget.setStyleSheet("""
-            background-color: #0F172A;
-        """)
+        content_widget.setObjectName("pageCanvas")
+        content_widget.setAttribute(
+            Qt.WidgetAttribute.WA_StyledBackground,
+            True,
+        )
         layout = QVBoxLayout(content_widget)
         layout.setContentsMargins(40, 35, 40, 35)
         layout.setSpacing(18)
@@ -564,23 +474,9 @@ class MyDesk(QMainWindow):
         subtitle.setObjectName("cardDescription")
 
         add_button = QPushButton("+  Add New Student")
-        add_button.setObjectName("openButton")
+        add_button.setObjectName("primaryButton")
         add_button.setCursor(Qt.CursorShape.PointingHandCursor)
         add_button.clicked.connect(self.open_student_form)
-        add_button.setStyleSheet("""
-            QPushButton {
-                background-color: #356CCB;
-                color: white;
-                border: none;
-                border-radius: 7px;
-                padding: 11px 18px;
-                font-weight: bold;
-            }
-
-            QPushButton:hover {
-                background-color: #477FDF;
-            }
-        """)
         
         content_layout.addWidget(title)
         content_layout.addWidget(subtitle)
@@ -615,22 +511,8 @@ class MyDesk(QMainWindow):
         attendance_subtitle.setObjectName("cardDescription")
 
         attendance_button = QPushButton("Open Attendance Manager")
-        attendance_button.setObjectName("openButton")
+        attendance_button.setObjectName("primaryButton")
         attendance_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        attendance_button.setStyleSheet("""
-            QPushButton {
-                background-color: #356CCB;
-                color: white;
-                border: none;
-                border-radius: 7px;
-                padding: 11px 18px;
-                font-weight: bold;
-            }
-
-            QPushButton:hover {
-                background-color: #477FDF;
-            }
-        """)
         attendance_button.clicked.connect(
             self.open_attendance_screen
         )
@@ -657,22 +539,8 @@ class MyDesk(QMainWindow):
         reports_subtitle.setObjectName("cardDescription")
 
         reports_button = QPushButton("Open Attendance Reports")
-        reports_button.setObjectName("openButton")
+        reports_button.setObjectName("successButton")
         reports_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        reports_button.setStyleSheet("""
-            QPushButton {
-                background-color: #16865B;
-                color: white;
-                border: none;
-                border-radius: 7px;
-                padding: 11px 18px;
-                font-weight: bold;
-            }
-
-            QPushButton:hover {
-                background-color: #1A9D6B;
-            }
-        """)
 
         reports_button.clicked.connect(
             self.open_attendance_reports
@@ -715,22 +583,8 @@ class MyDesk(QMainWindow):
         batch_subtitle.setObjectName("cardDescription")
 
         batch_button = QPushButton("Open Batch Management")
-        batch_button.setObjectName("openButton")
+        batch_button.setObjectName("primaryButton")
         batch_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        batch_button.setStyleSheet("""
-            QPushButton {
-                background-color: #356CCB;
-                color: white;
-                border: none;
-                border-radius: 7px;
-                padding: 11px 18px;
-                font-weight: bold;
-            }
-
-            QPushButton:hover {
-                background-color: #477FDF;
-            }
-        """)
 
         batch_button.clicked.connect(self.open_batch_management)
 
@@ -758,22 +612,8 @@ class MyDesk(QMainWindow):
         assignment_subtitle.setObjectName("cardDescription")
 
         assignment_button = QPushButton("Open Student Batch Assignment")
-        assignment_button.setObjectName("openButton")
+        assignment_button.setObjectName("primaryButton")
         assignment_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        assignment_button.setStyleSheet("""
-            QPushButton {
-                background-color: #356CCB;
-                color: white;
-                border: none;
-                border-radius: 7px;
-                padding: 11px 18px;
-                font-weight: bold;
-            }
-
-            QPushButton:hover {
-                background-color: #477FDF;
-            }
-        """)
 
         assignment_button.clicked.connect(
             self.open_student_batch_assignment
@@ -802,22 +642,8 @@ class MyDesk(QMainWindow):
         schedule_subtitle.setObjectName("cardDescription")
 
         schedule_button = QPushButton("Open Batch Schedule Management")
-        schedule_button.setObjectName("openButton")
+        schedule_button.setObjectName("primaryButton")
         schedule_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        schedule_button.setStyleSheet("""
-            QPushButton {
-                background-color: #356CCB;
-                color: white;
-                border: none;
-                border-radius: 7px;
-                padding: 11px 18px;
-                font-weight: bold;
-            }
-
-            QPushButton:hover {
-                background-color: #477FDF;
-            }
-        """)
 
         schedule_button.clicked.connect(
             self.open_batch_schedule_management
@@ -846,22 +672,8 @@ class MyDesk(QMainWindow):
         calendar_subtitle.setObjectName("cardDescription")
 
         calendar_button = QPushButton("Open Holiday Calendar")
-        calendar_button.setObjectName("openButton")
+        calendar_button.setObjectName("primaryButton")
         calendar_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        calendar_button.setStyleSheet("""
-            QPushButton {
-                background-color: #356CCB;
-                color: white;
-                border: none;
-                border-radius: 7px;
-                padding: 11px 18px;
-                font-weight: bold;
-            }
-
-            QPushButton:hover {
-                background-color: #477FDF;
-            }
-        """)
 
         calendar_button.clicked.connect(
             self.open_calendar_management
@@ -897,25 +709,10 @@ class MyDesk(QMainWindow):
         payment_dashboard_button = QPushButton(
             "Open Payment Dashboard"
         )
-        payment_dashboard_button.setObjectName("openButton")
+        payment_dashboard_button.setObjectName("primaryButton")
         payment_dashboard_button.setCursor(
             Qt.CursorShape.PointingHandCursor
         )
-
-        payment_dashboard_button.setStyleSheet("""
-            QPushButton {
-                background-color: #356CCB;
-                color: white;
-                border: none;
-                border-radius: 7px;
-                padding: 11px 18px;
-                font-weight: bold;
-            }
-
-            QPushButton:hover {
-                background-color: #477FDF;
-            }
-        """)
 
         payment_dashboard_button.clicked.connect(
             self.open_payment_dashboard
@@ -950,24 +747,9 @@ class MyDesk(QMainWindow):
         )
         backup_subtitle.setObjectName("cardDescription")
 
-        backup_button = QPushButton("Open Backup & Restore")
-        backup_button.setObjectName("openButton")
+        backup_button = QPushButton("Open Backup && Restore")
+        backup_button.setObjectName("primaryButton")
         backup_button.setCursor(Qt.CursorShape.PointingHandCursor)
-
-        backup_button.setStyleSheet("""
-            QPushButton {
-                background-color: #356CCB;
-                color: #FFFFFF;
-                border: none;
-                border-radius: 7px;
-                padding: 11px 18px;
-                font-weight: bold;
-            }
-
-            QPushButton:hover {
-                background-color: #477FDF;
-            }
-        """)
 
         backup_button.clicked.connect(self.open_backup_screen)
 
@@ -1125,52 +907,52 @@ class MyDesk(QMainWindow):
 
         self.sidebar_animation.start()
 
+    def apply_theme(self, theme):
+        self.setStyleSheet(build_app_stylesheet(theme))
+        self._refresh_nav_icons(theme)
+
+    def _refresh_nav_icons(self, theme=None):
+        if theme is None:
+            theme = get_theme()
+
+        index = self.current_page_index
+
+        for button_index, button in self.nav_buttons.items():
+            is_active = button_index == index
+            icon_key, _name = self.nav_button_data[button_index]
+            icon_color = (
+                theme.sidebar_icon_active if is_active else theme.sidebar_icon
+            )
+            svg = self.nav_svg_data[icon_key].replace("#AAB7C9", icon_color)
+            button.setIcon(self.create_svg_icon(svg))
+
+        is_settings_active = index == 3
+        settings_icon_color = (
+            theme.sidebar_icon_active
+            if is_settings_active
+            else theme.sidebar_icon
+        )
+        settings_svg = self.nav_svg_data["settings"].replace(
+            "#AAB7C9", settings_icon_color
+        )
+        self.settings_button.setIcon(self.create_svg_icon(settings_svg))
+
     def navigate(self, index):
+        self.current_page_index = index
         self.pages.setCurrentIndex(index)
 
         for button_index, button in self.nav_buttons.items():
             is_active = button_index == index
-
             button.setProperty("active", is_active)
-
-            icon_key, name = self.nav_button_data[button_index]
-
-            icon_color = "#FFFFFF" if is_active else "#AAB7C9"
-
-            svg = self.nav_svg_data[icon_key]
-            svg = svg.replace("#AAB7C9", icon_color)
-
-            button.setIcon(self.create_svg_icon(svg))
-
             button.style().unpolish(button)
             button.style().polish(button)
 
-        # Settings button active state
         is_settings_active = index == 3
+        self.settings_button.setProperty("active", is_settings_active)
+        self.settings_button.style().unpolish(self.settings_button)
+        self.settings_button.style().polish(self.settings_button)
 
-        self.settings_button.setProperty(
-            "active", is_settings_active
-        )
-
-        settings_icon_color = (
-            "#FFFFFF" if is_settings_active else "#AAB7C9"
-        )
-
-        settings_svg = self.nav_svg_data["settings"]
-        settings_svg = settings_svg.replace(
-            "#AAB7C9", settings_icon_color
-        )
-
-        self.settings_button.setIcon(
-            self.create_svg_icon(settings_svg)
-        )
-
-        self.settings_button.style().unpolish(
-            self.settings_button
-        )
-        self.settings_button.style().polish(
-            self.settings_button
-        )
+        self._refresh_nav_icons()
 
 def _confirm_past_dues_dialog(title, message):
     confirmation = QMessageBox.question(
@@ -1190,6 +972,7 @@ if __name__ == "__main__":
     run_startup_repairs()
 
     app = QApplication(sys.argv)
+    get_theme_manager().load_from_settings()
     generate_startup_monthly_dues(
         confirm_past_dues=_confirm_past_dues_dialog
     )

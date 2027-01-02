@@ -18,6 +18,8 @@ from app.database.backup_service import (
     create_backup,
     restore_backup,
 )
+from app.ui.styles import build_app_stylesheet
+from app.ui.theme import get_theme
 
 
 class BackupScreen(QDialog):
@@ -28,37 +30,8 @@ class BackupScreen(QDialog):
         self.setMinimumSize(650, 500)
         self.resize(750, 550)
 
-        self.setStyleSheet("""
-            QDialog {
-                background-color: #0F172A;
-                color: #F8FAFC;
-            }
-
-            QLabel {
-                color: #F8FAFC;
-                background-color: transparent;
-            }
-
-            QListWidget {
-                background-color: #1E293B;
-                color: #F8FAFC;
-                border: 1px solid #475569;
-                border-radius: 7px;
-            }
-
-            QListWidget::item {
-                color: #F8FAFC;
-                padding: 9px;
-            }
-
-            QListWidget::item:selected {
-                background-color: #356CCB;
-                color: white;
-            }
-        """)
-
         self.setup_ui()
-
+        self.apply_theme(get_theme())
         self.load_backups()
 
     def setup_ui(self):
@@ -67,10 +40,8 @@ class BackupScreen(QDialog):
         layout.setSpacing(15)
 
         title = QLabel("Backup & Restore")
-        title.setStyleSheet("""
-            font-size: 22px;
-            font-weight: bold;
-        """)
+        title.setObjectName("pageTitle")
+        title.setStyleSheet("font-size: 22px;")
 
         subtitle = QLabel(
             "Create a safe copy of your MY DESK data "
@@ -82,45 +53,21 @@ class BackupScreen(QDialog):
         self.backup_folder_label = QLabel(
             f"Backup folder: {backup_dir}"
         )
+        self.backup_folder_label.setObjectName("muted")
         self.backup_folder_label.setWordWrap(True)
         self.backup_folder_label.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse
         )
-        self.backup_folder_label.setStyleSheet("""
-            color: #94A3B8;
-            font-size: 12px;
-        """)
 
         layout.addWidget(title)
         layout.addWidget(subtitle)
         layout.addWidget(self.backup_folder_label)
         backup_label = QLabel("Available Backups")
-        backup_label.setStyleSheet("""
-            font-size: 16px;
-            font-weight: bold;
-        """)
+        backup_label.setObjectName("sectionHeading")
+        backup_label.setStyleSheet("font-size: 16px;")
 
         self.backup_list = QListWidget()
         self.backup_list.setMinimumHeight(200)
-        self.backup_list.setStyleSheet("""
-            QListWidget {
-                background-color: #1E293B;
-                color: #F8FAFC;
-                border: 1px solid #475569;
-                border-radius: 7px;
-                padding: 6px;
-            }
-
-            QListWidget::item {
-                padding: 9px;
-                border-radius: 4px;
-            }
-
-            QListWidget::item:selected {
-                background-color: #356CCB;
-                color: white;
-            }
-        """)
 
         layout.addWidget(backup_label)
         layout.addWidget(self.backup_list)
@@ -131,6 +78,10 @@ class BackupScreen(QDialog):
         self.refresh_button = QPushButton("Refresh List")
         self.restore_button = QPushButton("Restore Selected Backup")
 
+        self.create_button.setObjectName("primaryButton")
+        self.refresh_button.setObjectName("secondaryButton")
+        self.restore_button.setObjectName("primaryButton")
+
         for button in (
             self.create_button,
             self.refresh_button,
@@ -138,25 +89,6 @@ class BackupScreen(QDialog):
         ):
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setMinimumHeight(40)
-            button.setStyleSheet("""
-                QPushButton {
-                    background-color: #356CCB;
-                    color: white;
-                    border: none;
-                    border-radius: 7px;
-                    padding: 10px 16px;
-                    font-weight: bold;
-                }
-
-                QPushButton:hover {
-                    background-color: #477FDF;
-                }
-
-                QPushButton:disabled {
-                    background-color: #64748B;
-                    color: #CBD5E1;
-                }
-            """)
         self.create_button.clicked.connect(self.create_backup)
         self.refresh_button.clicked.connect(self.load_backups)
         self.restore_button.clicked.connect(self.restore_selected_backup)
@@ -167,36 +99,14 @@ class BackupScreen(QDialog):
 
         layout.addLayout(button_layout)
 
+    def apply_theme(self, theme):
+        self.setStyleSheet(build_app_stylesheet(theme))
+
     def show_message(self, icon, title, message):
         box = QMessageBox(self)
         box.setIcon(icon)
         box.setWindowTitle(title)
         box.setText(message)
-        box.setStyleSheet("""
-            QMessageBox {
-                background-color: #0F172A;
-                color: #F8FAFC;
-            }
-
-            QMessageBox QLabel {
-                color: #F8FAFC;
-                background-color: transparent;
-            }
-
-            QMessageBox QPushButton {
-                background-color: #356CCB;
-                color: white;
-                border: none;
-                border-radius: 6px;
-                padding: 8px 18px;
-                min-width: 75px;
-                font-weight: bold;
-            }
-
-            QMessageBox QPushButton:hover {
-                background-color: #477FDF;
-            }
-        """)
         return box
 
     def load_backups(self):

@@ -14,6 +14,8 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont, QColor
 
 from app.modules.finance import transaction_service
+from app.ui.styles import build_app_stylesheet
+from app.ui.theme import get_theme
 
 
 class RecycleBinDialog(QDialog):
@@ -26,6 +28,7 @@ class RecycleBinDialog(QDialog):
         self.setModal(True)
 
         self.setup_ui()
+        self.setStyleSheet(build_app_stylesheet(get_theme()))
         self.load_deleted_transactions()
 
     def setup_ui(self):
@@ -34,20 +37,14 @@ class RecycleBinDialog(QDialog):
         main_layout.setContentsMargins(20, 20, 20, 20)
 
         heading = QLabel("Recycle Bin")
-        heading.setStyleSheet("""
-            QLabel {
-                color: white;
-                font-size: 20px;
-                font-weight: bold;
-            }
-        """)
+        heading.setObjectName("sectionHeading")
 
         main_layout.addWidget(heading)
 
         subtitle = QLabel(
             "View and restore previously deleted transactions."
         )
-        subtitle.setStyleSheet("color: #94A3B8; font-size: 12px;")
+        subtitle.setObjectName("muted")
 
         main_layout.addWidget(subtitle)
 
@@ -60,35 +57,6 @@ class RecycleBinDialog(QDialog):
             "Description",
             "Amount",
         ])
-
-        self.transactions_table.setStyleSheet("""
-            QTableWidget {
-                background-color: #1E293B;
-                color: #E5E7EB;
-                gridline-color: #30415A;
-                border: 1px solid #30415A;
-                border-radius: 8px;
-                alternate-background-color: #263449;
-            }
-
-            QTableWidget::item {
-                padding: 8px;
-            }
-
-            QTableWidget::item:selected {
-                background-color: #356CCB;
-                color: white;
-            }
-
-            QHeaderView::section {
-                background-color: #172235;
-                color: white;
-                padding: 10px;
-                border: none;
-                border-bottom: 1px solid #30415A;
-                font-weight: bold;
-            }
-        """)
 
         self.transactions_table.setAlternatingRowColors(True)
         self.transactions_table.verticalHeader().setVisible(False)
@@ -109,21 +77,8 @@ class RecycleBinDialog(QDialog):
         button_layout = QHBoxLayout()
 
         self.restore_button = QPushButton("Restore Selected")
+        self.restore_button.setObjectName("successButton")
         self.restore_button.setMinimumHeight(40)
-        self.restore_button.setStyleSheet("""
-            QPushButton {
-                background-color: #15803D;
-                color: white;
-                font-size: 13px;
-                font-weight: bold;
-                padding: 8px 16px;
-                border: none;
-                border-radius: 7px;
-            }
-            QPushButton:hover {
-                background-color: #16A34A;
-            }
-        """)
 
         self.restore_button.clicked.connect(
             self.restore_selected_transaction
@@ -132,24 +87,8 @@ class RecycleBinDialog(QDialog):
         button_layout.addWidget(self.restore_button)
 
         self.permanent_delete_button = QPushButton("Permanently Delete")
+        self.permanent_delete_button.setObjectName("dangerButton")
         self.permanent_delete_button.setMinimumHeight(40)
-        self.permanent_delete_button.setStyleSheet("""
-            QPushButton {
-                background-color: #991B1B;
-                color: white;
-                font-size: 13px;
-                font-weight: bold;
-                padding: 8px 16px;
-                border: none;
-                border-radius: 7px;
-            }
-            QPushButton:hover {
-                background-color: #B91C1C;
-            }
-            QPushButton:pressed {
-                background-color: #7F1D1D;
-            }
-        """)
 
         button_layout.addWidget(self.permanent_delete_button)
 
@@ -158,21 +97,8 @@ class RecycleBinDialog(QDialog):
         )
 
         self.close_button = QPushButton("Close")
+        self.close_button.setObjectName("secondaryButton")
         self.close_button.setMinimumHeight(40)
-        self.close_button.setStyleSheet("""
-            QPushButton {
-                background-color: #374151;
-                color: white;
-                font-size: 13px;
-                font-weight: bold;
-                padding: 8px 16px;
-                border: 1px solid #4B5563;
-                border-radius: 7px;
-            }
-            QPushButton:hover {
-                background-color: #4B5563;
-            }
-        """)
 
         self.close_button.clicked.connect(self.reject)
 
@@ -181,6 +107,7 @@ class RecycleBinDialog(QDialog):
         main_layout.addLayout(button_layout)
 
     def load_deleted_transactions(self):
+        theme = get_theme()
         transactions = transaction_service.get_deleted_transactions()
 
         self.transactions_table.setRowCount(
@@ -194,7 +121,7 @@ class RecycleBinDialog(QDialog):
                 "Recycle Bin is empty."
             )
             empty_item.setTextAlignment(Qt.AlignCenter)
-            empty_item.setForeground(QColor("#94A3B8"))
+            empty_item.setForeground(QColor(theme.text_muted))
             empty_item.setFlags(
                 empty_item.flags() & ~Qt.ItemFlag.ItemIsEditable
             )
@@ -222,7 +149,7 @@ class RecycleBinDialog(QDialog):
 
                 if column == 4:
                     item.setFont(
-                        QFont("Segoe UI", 10, QFont.Weight.Bold)
+                        QFont(theme.font_sans, 10, QFont.Weight.Bold)
                     )
                     item.setTextAlignment(
                         Qt.AlignmentFlag.AlignRight
@@ -230,9 +157,9 @@ class RecycleBinDialog(QDialog):
                     )
 
                     if transaction["transaction_type"] == "income":
-                        item.setForeground(QColor("#4ADE80"))
+                        item.setForeground(QColor(theme.good))
                     else:
-                        item.setForeground(QColor("#F87171"))
+                        item.setForeground(QColor(theme.bad))
 
                 self.transactions_table.setItem(row, column, item)
 

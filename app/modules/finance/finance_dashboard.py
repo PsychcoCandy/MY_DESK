@@ -22,6 +22,8 @@ from app.modules.finance import transaction_service
 from app.modules.finance.transaction_dialog import TransactionDialog
 from app.modules.finance.account_management_dialog import AccountManagementDialog
 from app.modules.finance.recycle_bin_dialog import RecycleBinDialog
+from app.ui.styles import build_table_stylesheet
+from app.ui.theme import get_theme, get_theme_manager
 
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
@@ -34,7 +36,18 @@ class FinanceDashboard(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self.setObjectName("pageCanvas")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setup_ui()
+        get_theme_manager().theme_changed.connect(self.on_theme_changed)
+
+    def on_theme_changed(self, _theme):
+        selected_year = (
+            self.year_selector.currentText()
+            if hasattr(self, "year_selector")
+            else None
+        )
+        self.refresh_dashboard(selected_year=selected_year)
 
     def open_transaction_dialog(self):
         dialog = TransactionDialog(self)
@@ -43,13 +56,15 @@ class FinanceDashboard(QWidget):
             self.refresh_dashboard()
 
     def create_summary_card(self, title, value, color):
+        theme = get_theme()
         card = QFrame()
-        card.setStyleSheet("""
-            QFrame {
-                background-color: #1E293B;
-                border: 1px solid #30415A;
-                border-radius: 12px;
-            }
+        card.setObjectName("surfaceCard")
+        card.setStyleSheet(f"""
+            QFrame#surfaceCard {{
+                background-color: {theme.surface};
+                border: 1px solid {theme.border};
+                border-radius: {theme.radius_inner}px;
+            }}
         """)
 
         layout = QVBoxLayout(card)
@@ -57,8 +72,8 @@ class FinanceDashboard(QWidget):
         layout.setSpacing(10)
 
         title_label = QLabel(title)
-        title_label.setStyleSheet("""
-            color: #94A3B8;
+        title_label.setStyleSheet(f"""
+            color: {theme.text_muted};
             font-size: 13px;
             border: none;
         """)
@@ -77,6 +92,7 @@ class FinanceDashboard(QWidget):
         return card
 
     def create_annual_chart(self, yearly):
+        theme = get_theme()
         months = yearly["months"]
 
         month_names = [
@@ -89,14 +105,14 @@ class FinanceDashboard(QWidget):
         savings = [month["savings"] for month in months]
 
         figure = Figure(figsize=(11, 4), dpi=100)
-        figure.patch.set_facecolor("#0F172A")
+        figure.patch.set_facecolor(theme.chart_bg)
 
         axes = figure.subplots()
-        axes.set_facecolor("#1E293B")
+        axes.set_facecolor(theme.chart_plot_bg)
 
         axes.set_title(
             "Monthly Income, Expenses & Savings",
-            color="#E5E7EB",
+            color=theme.text_primary,
             fontsize=12,
             fontweight="bold",
             pad=16,
@@ -110,7 +126,7 @@ class FinanceDashboard(QWidget):
             income,
             width,
             label="Income",
-            color="#4ADE80",
+            color=theme.good,
         )
 
         axes.bar(
@@ -118,7 +134,7 @@ class FinanceDashboard(QWidget):
             expenses,
             width,
             label="Expenses",
-            color="#F87171",
+            color=theme.bad,
         )
 
         axes.bar(
@@ -126,35 +142,35 @@ class FinanceDashboard(QWidget):
             savings,
             width,
             label="Savings",
-            color="#60A5FA",
+            color=theme.info,
         )
 
         axes.margins(y=0.15)
         axes.set_xticks(positions)
         axes.set_xticklabels(month_names)
 
-        axes.set_xlabel("Month", color="#CBD5E1", labelpad=10)
+        axes.set_xlabel("Month", color=theme.chart_text, labelpad=10)
 
-        axes.tick_params(colors="#CBD5E1")
-        axes.set_ylabel("Amount (₹)", color="#CBD5E1")
+        axes.tick_params(colors=theme.chart_text)
+        axes.set_ylabel("Amount (₹)", color=theme.chart_text)
 
         axes.yaxis.set_major_formatter(
             FuncFormatter(lambda value, position: f"₹{value:,.0f}")
         )
 
-        axes.grid(axis="y", color="#30415A", alpha=0.5)
+        axes.grid(axis="y", color=theme.chart_grid, alpha=0.6)
         axes.set_axisbelow(True)
 
         for spine in axes.spines.values():
-            spine.set_color("#30415A")
+            spine.set_color(theme.chart_grid)
 
-        legend = axes.legend(
+        axes.legend(
             loc="upper center",
             bbox_to_anchor=(0.5, 1.12),
             ncol=3,
-            facecolor="#1E293B",
-            edgecolor="#30415A",
-            labelcolor="#E5E7EB",
+            facecolor=theme.surface,
+            edgecolor=theme.border,
+            labelcolor=theme.text_primary,
         )
 
         figure.tight_layout(rect=[0, 0, 1, 0.90])
@@ -173,14 +189,19 @@ class FinanceDashboard(QWidget):
         while layout.count():
             item = layout.takeAt(0)
 
-            if item.widget():
-                item.widget().deleteLater()
+            widget = item.widget()
+            if widget is not None:
+                widget.hide()
+                widget.setParent(None)
+                widget.deleteLater()
 
-            elif item.layout():
-                self.clear_layout(item.layout())
-                item.layout().deleteLater()
+            elif item.layout() is not None:
+                sub_layout = item.layout()
+                self.clear_layout(sub_layout)
+                sub_layout.deleteLater()
 
     def refresh_yearly_section(self, year_text):
+        theme = get_theme()
         year = int(year_text)
         today = date.today()
 
@@ -201,7 +222,7 @@ class FinanceDashboard(QWidget):
             self.create_summary_card(
                 "Annual Income",
                 f"₹{yearly['income']:,.2f}",
-                "#4ADE80",
+                theme.good,
             ),
             0, 0,
         )
@@ -210,7 +231,7 @@ class FinanceDashboard(QWidget):
             self.create_summary_card(
                 "Annual Expenses",
                 f"₹{yearly['expense']:,.2f}",
-                "#F87171",
+                theme.bad,
             ),
             0, 1,
         )
@@ -219,7 +240,7 @@ class FinanceDashboard(QWidget):
             self.create_summary_card(
                 "Annual Savings",
                 f"₹{yearly['savings']:,.2f}",
-                "#60A5FA",
+                theme.info if yearly["savings"] >= 0 else theme.bad,
             ),
             0, 2,
         )
@@ -228,7 +249,9 @@ class FinanceDashboard(QWidget):
             self.create_summary_card(
                 "Annual Investment Profit / Loss",
                 f"₹{yearly['investment_profit_loss']:,.2f}",
-                "#A78BFA",
+                theme.accent
+                if yearly["investment_profit_loss"] >= 0
+                else theme.bad,
             ),
             0, 3,
         )
@@ -236,12 +259,7 @@ class FinanceDashboard(QWidget):
         self.yearly_content_layout.addLayout(yearly_layout)
 
         chart_heading = QLabel("Annual Financial Chart")
-        chart_heading.setStyleSheet("""
-            color: #E5E7EB;
-            font-size: 20px;
-            font-weight: bold;
-            border: none;
-        """)
+        chart_heading.setObjectName("sectionHeading")
 
         self.yearly_content_layout.addWidget(chart_heading)
 
@@ -249,45 +267,12 @@ class FinanceDashboard(QWidget):
         self.yearly_content_layout.addWidget(annual_chart)
 
         monthly_breakdown_heading = QLabel("Monthly Breakdown")
-        monthly_breakdown_heading.setStyleSheet("""
-            color: #E5E7EB;
-            font-size: 20px;
-            font-weight: bold;
-            border: none;
-        """)
+        monthly_breakdown_heading.setObjectName("sectionHeading")
 
         self.yearly_content_layout.addWidget(monthly_breakdown_heading)
 
         self.monthly_table = QTableWidget()
-        self.monthly_table.setStyleSheet("""
-            QTableWidget {
-                background-color: #1E293B;
-                color: #E5E7EB;
-                gridline-color: #30415A;
-                border: 1px solid #30415A;
-                border-radius: 8px;
-                alternate-background-color: #263449;
-            }
-
-            QTableWidget::item {
-                color: #E5E7EB;
-                padding: 8px;
-            }
-
-            QTableWidget::item:selected {
-                background-color: #356CCB;
-                color: #FFFFFF;
-            }
-
-            QHeaderView::section {
-                background-color: #172235;
-                color: #FFFFFF;
-                padding: 10px;
-                border: none;
-                border-bottom: 1px solid #30415A;
-                font-weight: bold;
-            }
-        """)
+        self.monthly_table.setStyleSheet(build_table_stylesheet(theme))
 
         self.monthly_table.setColumnCount(4)
         self.monthly_table.setHorizontalHeaderLabels([
@@ -307,45 +292,13 @@ class FinanceDashboard(QWidget):
         self.yearly_content_layout.addWidget(self.monthly_table)
 
         earning_heading = QLabel("Earning")
-        earning_heading.setStyleSheet("""
-            color: #E5E7EB;
-            font-size: 20px;
-            font-weight: bold;
-            border: none;
-        """)
+        earning_heading.setObjectName("sectionHeading")
 
         self.yearly_content_layout.addWidget(earning_heading)
 
         self.earning_table = QTableWidget()
         self.earning_table.setAlternatingRowColors(True)
-        self.earning_table.setStyleSheet("""
-            QTableWidget {
-                background-color: #1E293B;
-                color: #E5E7EB;
-                gridline-color: #30415A;
-                border: 1px solid #30415A;
-                border-radius: 8px;
-                alternate-background-color: #263449;
-            }
-
-            QTableWidget::item {
-                padding: 8px;
-            }
-
-            QTableWidget::item:selected {
-                background-color: #356CCB;
-                color: #FFFFFF;
-            }
-
-            QHeaderView::section {
-                background-color: #172235;
-                color: #FFFFFF;
-                padding: 10px;
-                border: none;
-                border-bottom: 1px solid #30415A;
-                font-weight: bold;
-            }
-        """)
+        self.earning_table.setStyleSheet(build_table_stylesheet(theme))
 
         self.earning_table.setColumnCount(7)
         self.earning_table.setHorizontalHeaderLabels([
@@ -484,45 +437,13 @@ class FinanceDashboard(QWidget):
         )
 
         expense_heading = QLabel("Expense")
-        expense_heading.setStyleSheet("""
-            color: #E5E7EB;
-            font-size: 20px;
-            font-weight: bold;
-            border: none;
-        """)
+        expense_heading.setObjectName("sectionHeading")
 
         self.yearly_content_layout.addWidget(expense_heading)
 
         self.expense_table = QTableWidget()
         self.expense_table.setAlternatingRowColors(True)
-        self.expense_table.setStyleSheet("""
-            QTableWidget {
-                background-color: #1E293B;
-                color: #E5E7EB;
-                gridline-color: #30415A;
-                border: 1px solid #30415A;
-                border-radius: 8px;
-                alternate-background-color: #263449;
-            }
-
-            QTableWidget::item {
-                padding: 8px;
-            }
-
-            QTableWidget::item:selected {
-                background-color: #356CCB;
-                color: #FFFFFF;
-            }
-
-            QHeaderView::section {
-                background-color: #172235;
-                color: #FFFFFF;
-                padding: 10px;
-                border: none;
-                border-bottom: 1px solid #30415A;
-                font-weight: bold;
-            }
-        """)
+        self.expense_table.setStyleSheet(build_table_stylesheet(theme))
 
         self.expense_table.setColumnCount(7)
         self.expense_table.setHorizontalHeaderLabels([
@@ -663,21 +584,23 @@ class FinanceDashboard(QWidget):
 
                 if column > 0:
                     item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
-                    item.setFont(QFont("Segoe UI", 10, QFont.Weight.Bold))
+                    item.setFont(QFont(theme.font_sans, 10, QFont.Weight.Bold))
 
                     if column == 1:
-                        item.setForeground(QColor("#4ADE80"))
+                        item.setForeground(QColor(theme.good))
                     elif column == 2:
-                        item.setForeground(QColor("#F87171"))
+                        item.setForeground(QColor(theme.bad))
                     elif column == 3:
-                        item.setForeground(QColor("#60A5FA"))
+                        item.setForeground(QColor(theme.info))
 
                 self.monthly_table.setItem(row, column, item)
 
             if year == today.year and month_data["month"] == today.month:
                 for column in range(4):
                     item = self.monthly_table.item(row, column)
-                    item.setBackground(QColor("#334155"))
+                    item.setBackground(QColor(theme.accent_soft))
+                    if column == 0:
+                        item.setForeground(QColor(theme.accent_soft_text))
 
         header = self.monthly_table.horizontalHeader()
 
@@ -730,7 +653,8 @@ class FinanceDashboard(QWidget):
             Qt.ScrollBarPolicy.ScrollBarAlwaysOff
         )
 
-    def setup_ui(self):
+    def setup_ui(self, selected_year=None):
+        theme = get_theme()
         if self.layout() is None:
             main_layout = QVBoxLayout(self)
         else:
@@ -744,8 +668,6 @@ class FinanceDashboard(QWidget):
             today.year,
             today.month,
         )
-
-        yearly = reporting_service.get_yearly_summary(today.year)
 
         heading = QLabel("Finance Dashboard")
         heading.setObjectName("pageTitle")
@@ -764,23 +686,7 @@ class FinanceDashboard(QWidget):
         self.add_transaction_button = QPushButton("+ Add Transaction")
         self.add_transaction_button.setObjectName("primaryButton")
         self.add_transaction_button.setMinimumHeight(42)
-        self.add_transaction_button.setStyleSheet("""
-            QPushButton {
-                background-color: #2563EB;
-                color: white;
-                font-size: 14px;
-                font-weight: bold;
-                padding: 8px 18px;
-                border: none;
-                border-radius: 7px;
-            }
-            QPushButton:hover {
-                background-color: #1D4ED8;
-            }
-            QPushButton:pressed {
-                background-color: #1E40AF;
-            }
-        """)
+        self.add_transaction_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.add_transaction_button.clicked.connect(
             self.open_transaction_dialog
         )
@@ -788,24 +694,9 @@ class FinanceDashboard(QWidget):
         action_layout.addWidget(self.add_transaction_button)
 
         self.manage_accounts_button = QPushButton("Manage Accounts")
+        self.manage_accounts_button.setObjectName("secondaryButton")
         self.manage_accounts_button.setMinimumHeight(42)
-        self.manage_accounts_button.setStyleSheet("""
-            QPushButton {
-                background-color: #374151;
-                color: white;
-                font-size: 14px;
-                font-weight: bold;
-                padding: 8px 18px;
-                border: 1px solid #4B5563;
-                border-radius: 7px;
-            }
-            QPushButton:hover {
-                background-color: #4B5563;
-            }
-            QPushButton:pressed {
-                background-color: #1F2937;
-            }
-        """)
+        self.manage_accounts_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.manage_accounts_button.clicked.connect(
             self.open_account_management
         )
@@ -823,7 +714,7 @@ class FinanceDashboard(QWidget):
             self.create_summary_card(
                 "Financial Position",
                 f"₹{summary['financial_position']:,.2f}",
-                "#4ADE80",
+                theme.good,
             ),
             0, 0,
         )
@@ -832,7 +723,7 @@ class FinanceDashboard(QWidget):
             self.create_summary_card(
                 "Available Balance",
                 f"₹{summary['available_balance']:,.2f}",
-                "#60A5FA",
+                theme.info,
             ),
             0, 1,
         )
@@ -841,16 +732,17 @@ class FinanceDashboard(QWidget):
             self.create_summary_card(
                 "Investment Value",
                 f"₹{summary['investment_value']:,.2f}",
-                "#A78BFA",
+                theme.accent,
             ),
             0, 2,
         )
 
+        investment_pl = summary["monthly_summary"]["investment_profit_loss"]
         cards_layout.addWidget(
             self.create_summary_card(
                 "Investment Profit / Loss",
-                f"₹{summary['monthly_summary']['investment_profit_loss']:,.2f}",
-                "#FBBF24",
+                f"₹{investment_pl:,.2f}",
+                theme.warn if investment_pl >= 0 else theme.bad,
             ),
             0, 3,
         )
@@ -858,12 +750,7 @@ class FinanceDashboard(QWidget):
         main_layout.addLayout(cards_layout)
 
         monthly_heading = QLabel("Monthly Overview")
-        monthly_heading.setStyleSheet("""
-            color: #E5E7EB;
-            font-size: 20px;
-            font-weight: bold;
-            border: none;
-        """)
+        monthly_heading.setObjectName("sectionHeading")
 
         main_layout.addWidget(monthly_heading)
 
@@ -876,7 +763,7 @@ class FinanceDashboard(QWidget):
             self.create_summary_card(
                 "Monthly Income",
                 f"₹{monthly['income']:,.2f}",
-                "#4ADE80",
+                theme.good,
             ),
             0, 0,
         )
@@ -885,7 +772,7 @@ class FinanceDashboard(QWidget):
             self.create_summary_card(
                 "Monthly Expenses",
                 f"₹{monthly['expense']:,.2f}",
-                "#F87171",
+                theme.bad,
             ),
             0, 1,
         )
@@ -894,7 +781,7 @@ class FinanceDashboard(QWidget):
             self.create_summary_card(
                 "Monthly Savings",
                 f"₹{monthly['savings']:,.2f}",
-                "#60A5FA",
+                theme.info if monthly["savings"] >= 0 else theme.bad,
             ),
             0, 2,
         )
@@ -903,7 +790,7 @@ class FinanceDashboard(QWidget):
             self.create_summary_card(
                 "Transactions",
                 str(monthly["transaction_count"]),
-                "#60A5FA",
+                theme.info,
             ),
             0, 3,
         )
@@ -911,45 +798,13 @@ class FinanceDashboard(QWidget):
         main_layout.addLayout(monthly_layout)
 
         transactions_heading = QLabel("Recent Transactions")
-        transactions_heading.setStyleSheet("""
-            color: #E5E7EB;
-            font-size: 20px;
-            font-weight: bold;
-            border: none;
-        """)
+        transactions_heading.setObjectName("sectionHeading")
 
         main_layout.addWidget(transactions_heading)
 
         self.transactions_table = QTableWidget()
         self.transactions_table.setMinimumHeight(220)
-        self.transactions_table.setStyleSheet("""
-            QTableWidget {
-                background-color: #1E293B;
-                color: #E5E7EB;
-                gridline-color: #30415A;
-                border: 1px solid #30415A;
-                border-radius: 8px;
-                alternate-background-color: #263449;
-            }
-
-            QTableWidget::item {
-                padding: 8px;
-            }
-
-            QTableWidget::item:selected {
-                background-color: #356CCB;
-                color: #FFFFFF;
-            }
-
-            QHeaderView::section {
-                background-color: #172235;
-                color: #FFFFFF;
-                padding: 10px;
-                border: none;
-                border-bottom: 1px solid #30415A;
-                font-weight: bold;
-            }
-        """)
+        self.transactions_table.setStyleSheet(build_table_stylesheet(theme))
 
         self.transactions_table.setColumnCount(5)
         self.transactions_table.setHorizontalHeaderLabels([
@@ -963,24 +818,9 @@ class FinanceDashboard(QWidget):
         main_layout.addWidget(self.transactions_table)
 
         self.delete_transaction_button = QPushButton("Delete Selected Transaction")
+        self.delete_transaction_button.setObjectName("dangerButton")
         self.delete_transaction_button.setMinimumHeight(38)
-        self.delete_transaction_button.setStyleSheet("""
-            QPushButton {
-                background-color: #991B1B;
-                color: white;
-                font-size: 13px;
-                font-weight: bold;
-                padding: 7px 16px;
-                border: none;
-                border-radius: 7px;
-            }
-            QPushButton:hover {
-                background-color: #B91C1C;
-            }
-            QPushButton:pressed {
-                background-color: #7F1D1D;
-            }
-        """)
+        self.delete_transaction_button.setCursor(Qt.CursorShape.PointingHandCursor)
 
         self.delete_transaction_button.clicked.connect(
             self.delete_selected_transaction
@@ -993,24 +833,9 @@ class FinanceDashboard(QWidget):
         )
 
         self.recycle_bin_button = QPushButton("♻ Recycle Bin")
+        self.recycle_bin_button.setObjectName("secondaryButton")
         self.recycle_bin_button.setMinimumHeight(38)
-        self.recycle_bin_button.setStyleSheet("""
-            QPushButton {
-                background-color: #374151;
-                color: white;
-                font-size: 13px;
-                font-weight: bold;
-                padding: 7px 16px;
-                border: 1px solid #4B5563;
-                border-radius: 7px;
-            }
-            QPushButton:hover {
-                background-color: #4B5563;
-            }
-            QPushButton:pressed {
-                background-color: #1F2937;
-            }
-        """)
+        self.recycle_bin_button.setCursor(Qt.CursorShape.PointingHandCursor)
 
         self.recycle_bin_button.clicked.connect(
             self.open_recycle_bin
@@ -1030,7 +855,7 @@ class FinanceDashboard(QWidget):
 
             empty_item = QTableWidgetItem("No transactions recorded yet.")
             empty_item.setTextAlignment(Qt.AlignCenter)
-            empty_item.setForeground(QColor("#94A3B8"))
+            empty_item.setForeground(QColor(theme.text_muted))
             empty_item.setFlags(empty_item.flags() & ~Qt.ItemIsEditable)
 
             self.transactions_table.setItem(0, 0, empty_item)
@@ -1049,13 +874,13 @@ class FinanceDashboard(QWidget):
                 item.setFlags(item.flags() & ~Qt.ItemIsEditable)
 
                 if column == 4:
-                    item.setFont(QFont("Segoe UI", 10, QFont.Weight.Bold))
+                    item.setFont(QFont(theme.font_sans, 10, QFont.Weight.Bold))
                     item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
 
                     if transaction["transaction_type"] == "income":
-                        item.setForeground(QColor("#4ADE80"))
+                        item.setForeground(QColor(theme.good))
                     else:
-                        item.setForeground(QColor("#F87171"))
+                        item.setForeground(QColor(theme.bad))
                 self.transactions_table.setItem(row, column, item)
 
             self.transactions_table.item(row, 0).setData(
@@ -1081,35 +906,20 @@ class FinanceDashboard(QWidget):
             self.edit_transaction
         )
 
-        self.yearly_heading = QLabel(f"Yearly Overview — {today.year}")
+        target_year = selected_year or str(today.year)
+        self.yearly_heading = QLabel(f"Yearly Overview — {target_year}")
+        self.yearly_heading.setObjectName("sectionHeading")
 
         self.year_selector = QComboBox()
         self.year_selector.addItems([
             str(year)
             for year in range(today.year - 5, today.year + 1)
         ])
-        self.year_selector.setCurrentText(str(today.year))
+        if self.year_selector.findText(target_year) >= 0:
+            self.year_selector.setCurrentText(target_year)
+        else:
+            self.year_selector.setCurrentText(str(today.year))
         self.year_selector.setFixedWidth(120)
-        self.year_selector.setStyleSheet("""
-            QComboBox {
-                background-color: #1E293B;
-                color: #E5E7EB;
-                border: 1px solid #30415A;
-                border-radius: 6px;
-                padding: 8px;
-            }
-            QComboBox QAbstractItemView {
-                background-color: #1E293B;
-                color: #E5E7EB;
-                selection-background-color: #356CCB;
-            }
-        """)
-        self.yearly_heading.setStyleSheet("""
-            color: #E5E7EB;
-            font-size: 20px;
-            font-weight: bold;
-            border: none;
-        """)
 
         yearly_header_layout = QHBoxLayout()
         yearly_header_layout.addWidget(self.yearly_heading)
@@ -1124,7 +934,7 @@ class FinanceDashboard(QWidget):
         self.yearly_content_layout.setSpacing(18)
 
         main_layout.addWidget(self.yearly_content)
-        self.refresh_yearly_section(str(today.year))
+        self.refresh_yearly_section(self.year_selector.currentText())
 
         self.year_selector.currentTextChanged.connect(
             self.refresh_yearly_section
@@ -1219,27 +1029,8 @@ class FinanceDashboard(QWidget):
                 "Could not delete the selected transaction.",
             )
 
-    def refresh_dashboard(self):
+    def refresh_dashboard(self, selected_year=None):
         layout = self.layout()
-
-        while layout.count():
-            item = layout.takeAt(0)
-
-            if item.widget():
-                item.widget().deleteLater()
-
-            elif item.layout():
-                self.clear_layout(item.layout())
-
-        self.setup_ui()
-
-    def clear_layout(self, layout):
-        while layout.count():
-            item = layout.takeAt(0)
-
-            if item.widget():
-                item.widget().deleteLater()
-
-            elif item.layout():
-                self.clear_layout(item.layout())
+        self.clear_layout(layout)
+        self.setup_ui(selected_year=selected_year)
 

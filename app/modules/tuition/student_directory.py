@@ -13,7 +13,10 @@ from PySide6.QtWidgets import (
 
 from app.modules.tuition.student_service import list_students
 from app.modules.tuition.student_profile import StudentProfile
+from app.ui.styles import build_table_stylesheet
+from app.ui.theme import get_theme, get_theme_manager
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor
 
 class StudentDirectory(QWidget):
 
@@ -74,25 +77,7 @@ class StudentDirectory(QWidget):
             QTableWidget.SelectionBehavior.SelectRows
         )
 
-        self.table.setStyleSheet("""
-            QTableWidget {
-                background-color: #172033;
-                alternate-background-color: #1E293B;
-                color: #F1F5F9;
-                gridline-color: #334155;
-                border: 1px solid #334155;
-                selection-background-color: #334155;
-                selection-color: #FFFFFF;
-            }
-
-            QHeaderView::section {
-                background-color: #263449;
-                color: #FFFFFF;
-                padding: 8px;
-                border: none;
-                font-weight: bold;
-            }
-        """)
+        self.table.setAlternatingRowColors(True)
 
         self.table.horizontalHeader().setSectionResizeMode(
             QHeaderView.ResizeMode.Stretch
@@ -106,7 +91,13 @@ class StudentDirectory(QWidget):
         layout.addLayout(header)
         layout.addLayout(search_layout)
         layout.addWidget(self.table)
+        self.apply_theme(get_theme())
+        get_theme_manager().theme_changed.connect(self.apply_theme)
         self.refresh()
+
+    def apply_theme(self, theme):
+        self.table.setStyleSheet(build_table_stylesheet(theme))
+        self.filter_students()
 
     def refresh(self):
         """Reload students from the database."""
@@ -170,10 +161,11 @@ class StudentDirectory(QWidget):
                     )
 
                 if column == 5:
+                    theme = get_theme()
                     if is_active:
-                        item.setForeground(Qt.GlobalColor.green)
+                        item.setForeground(QColor(theme.good))
                     else:
-                        item.setForeground(Qt.GlobalColor.red)
+                        item.setForeground(QColor(theme.bad))
 
                 self.table.setItem(row, column, item)
 

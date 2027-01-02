@@ -16,6 +16,8 @@ from PySide6.QtWidgets import (
 
 from app.modules.finance import transaction_service
 from app.modules.finance import account_service
+from app.ui.styles import build_app_stylesheet
+from app.ui.theme import get_theme
 
 
 
@@ -33,6 +35,7 @@ class TransactionDialog(QDialog):
         self.setModal(True)
 
         self.setup_ui()
+        self.setStyleSheet(build_app_stylesheet(get_theme()))
 
         if self.transaction:
             self.load_transaction()
@@ -70,38 +73,9 @@ class TransactionDialog(QDialog):
         button_layout = QHBoxLayout()
 
         self.save_button = QPushButton("Save Transaction")
+        self.save_button.setObjectName("primaryButton")
         self.cancel_button = QPushButton("Cancel")
-
-        self.save_button.setStyleSheet("""
-            QPushButton {
-                background-color: #2563EB;
-                color: white;
-                border: none;
-                border-radius: 6px;
-                padding: 10px 18px;
-                font-weight: bold;
-            }
-            QPushButton:hover {
-                background-color: #1D4ED8;
-            }
-            QPushButton:disabled {
-                background-color: #475569;
-                color: #94A3B8;
-            }
-        """)
-
-        self.cancel_button.setStyleSheet("""
-            QPushButton {
-                background-color: #334155;
-                color: white;
-                border: 1px solid #475569;
-                border-radius: 6px;
-                padding: 10px 18px;
-            }
-            QPushButton:hover {
-                background-color: #475569;
-            }
-        """)
+        self.cancel_button.setObjectName("secondaryButton")
 
         self.save_button.clicked.connect(self.save_transaction)
         self.cancel_button.clicked.connect(self.reject)

@@ -18,65 +18,19 @@ from PySide6.QtWidgets import (
     QMessageBox
 )
 
+from app.ui.theme import get_theme, get_theme_manager
+
 
 class BulkFeeWaiver(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
 
-        self.setStyleSheet("""
-            QComboBox, QLineEdit {
-                background-color: #172033;
-                color: #F1F5F9;
-                border: 1px solid #334155;
-                border-radius: 6px;
-                padding: 9px;
-            }
-
-            QLabel#sectionTitle {
-                font-size: 19px;
-                font-weight: bold;
-                color: white;
-            }
-
-            QLabel#fieldLabel {
-                color: #CBD5E1;
-                font-size: 13px;
-            }
-
-            QPushButton#previewButton {
-                background-color: #356CCB;
-                color: white;
-                border: none;
-                border-radius: 7px;
-                padding: 11px 18px;
-                font-weight: bold;
-            }
-
-            QPushButton#previewButton:hover {
-                background-color: #477FDF;
-            }
-
-            QPushButton#applyButton {
-                background-color: #16845B;
-                color: white;
-                border: none;
-                border-radius: 7px;
-                padding: 11px 18px;
-                font-weight: bold;
-            }
-
-            QPushButton#applyButton:hover {
-                background-color: #1B9B6B;
-            }
-
-        """)
-
         layout = QVBoxLayout(self)
         layout.setSpacing(18)
 
         heading = QLabel("Bulk Fee Waiver")
-        heading.setObjectName("sectionTitle")
+        heading.setObjectName("cardTitle")
 
         description = QLabel(
             "Waive tuition fees for all eligible active students "
@@ -130,10 +84,10 @@ class BulkFeeWaiver(QWidget):
 
         # Preview button
         self.preview_button = QPushButton("Preview Waiver")
-        self.preview_button.setObjectName("previewButton")
+        self.preview_button.setObjectName("primaryButton")
 
         self.apply_button = QPushButton("Apply Bulk Waiver")
-        self.apply_button.setObjectName("applyButton")
+        self.apply_button.setObjectName("successButton")
         self.apply_button.setCursor(Qt.CursorShape.PointingHandCursor)
 
         # Connect buttons
@@ -160,6 +114,25 @@ class BulkFeeWaiver(QWidget):
         layout.addWidget(description)
         layout.addWidget(card)
         layout.addStretch()
+
+        self.apply_theme(get_theme())
+        get_theme_manager().theme_changed.connect(self.apply_theme)
+
+    def apply_theme(self, theme):
+        self.setStyleSheet(f"""
+            QComboBox, QLineEdit {{
+                background-color: {theme.input_bg};
+                color: {theme.text_primary};
+                border: 1px solid {theme.input_border};
+                border-radius: {theme.radius_control}px;
+                padding: 9px;
+            }}
+
+            QLabel#fieldLabel {{
+                color: {theme.text_secondary};
+                font-size: 13px;
+            }}
+        """)
 
     def show_preview(self):
         fee_month = self.month_selector.currentData()
