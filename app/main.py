@@ -26,6 +26,8 @@ from app.modules.tuition.payment_dashboard import PaymentDashboard
 from app.modules.tuition.backup_screen import BackupScreen
 from pathlib import Path
 from app.modules.finance.finance_dashboard import FinanceDashboard
+from app.modules.finance.transaction_dialog import TransactionDialog
+from app.modules.home.home_page import HomePage
 from app.modules.settings.settings_page import SettingsPage
 from app.modules.settings.settings_service import get_setting
 from app.ui.styles import build_app_stylesheet
@@ -119,7 +121,7 @@ class MyDesk(QMainWindow):
         self.nav_buttons = {}
 
         navigation = [
-            ("dashboard", "Dashboard", 0),
+            ("dashboard", "Home", 0),
             ("tuition", "Tuition Manager", 1),
             ("finance", "Finance Manager", 2),
         ]
@@ -257,8 +259,30 @@ class MyDesk(QMainWindow):
         # Main content area
         self.pages = QStackedWidget()
 
-        # Page 0: Dashboard
-        self.pages.addWidget(self.create_dashboard())
+        # Page 0: Home
+        self.home_page = HomePage()
+        self.home_page.add_student_requested.connect(
+            self.open_student_form_from_home
+        )
+        self.home_page.open_tuition_requested.connect(
+            lambda: self.navigate(1)
+        )
+        self.home_page.open_finance_requested.connect(
+            lambda: self.navigate(2)
+        )
+        self.home_page.open_fees_requested.connect(
+            self.open_payment_dashboard_from_home
+        )
+        self.home_page.open_attendance_requested.connect(
+            self.open_attendance_from_home
+        )
+        self.home_page.open_backup_requested.connect(
+            self.open_backup_from_home
+        )
+        self.home_page.add_transaction_requested.connect(
+            self.open_transaction_from_home
+        )
+        self.pages.addWidget(self.home_page)
 
         # Page 1: Tuition Manager
         self.pages.addWidget(self.create_tuition_page())
@@ -300,98 +324,6 @@ class MyDesk(QMainWindow):
             startup_page = 0
 
         self.navigate(startup_page)
-
-    def create_dashboard(self):
-        page = QWidget()
-        page.setObjectName("pageCanvas")
-        page.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(40, 35, 40, 35)
-        layout.setSpacing(18)
-
-        greeting = QLabel("Welcome to MY DESK")
-        greeting.setObjectName("pageTitle")
-
-        subtitle = QLabel(
-            "Your personal space to manage work and finances."
-        )
-        subtitle.setObjectName("muted")
-
-        layout.addWidget(greeting)
-        layout.addWidget(subtitle)
-        layout.addSpacing(25)
-
-        section = QLabel("YOUR WORKSPACE")
-        section.setObjectName("muted")
-        layout.addWidget(section)
-
-        cards_layout = QHBoxLayout()
-        cards_layout.setSpacing(20)
-
-        tuition_card = self.create_module_card(
-            "01",
-            "Tuition Manager",
-            "Manage students, calculate fees,\nrecord payments and track attendance.",
-            "Open Tuition Manager",
-            1
-        )
-
-        finance_card = self.create_module_card(
-            "02",
-            "Finance Manager",
-            "Track income, expenses, savings\nand understand your finances.",
-            "Open Finance Manager",
-            2
-        )
-
-        cards_layout.addWidget(tuition_card)
-        cards_layout.addWidget(finance_card)
-
-        layout.addLayout(cards_layout)
-        layout.addStretch()
-
-        footer = QLabel(
-            "MY DESK  •  Built for personal use  •  Offline first"
-        )
-        footer.setObjectName("muted")
-        layout.addWidget(footer)
-
-        return page
-
-    def create_module_card(
-        self, number, title, description, button_text, page_index
-    ):
-        card = QFrame()
-        card.setObjectName("moduleCard")
-        card.setMinimumHeight(250)
-
-        layout = QVBoxLayout(card)
-        layout.setContentsMargins(22, 22, 22, 22)
-        layout.setSpacing(14)
-
-        number_label = QLabel(number)
-        number_label.setObjectName("cardIndex")
-
-        title_label = QLabel(title)
-        title_label.setObjectName("cardTitle")
-
-        description_label = QLabel(description)
-        description_label.setObjectName("cardDescription")
-
-        open_button = QPushButton(button_text)
-        open_button.setObjectName("openButton")
-        open_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        open_button.clicked.connect(
-            lambda checked=False, i=page_index: self.navigate(i)
-        )
-
-        layout.addWidget(number_label)
-        layout.addWidget(title_label)
-        layout.addWidget(description_label)
-        layout.addStretch()
-        layout.addWidget(open_button)
-
-        return card
 
     def create_module_page(self, title, subtitle, message):
         page = QWidget()
@@ -938,9 +870,39 @@ class MyDesk(QMainWindow):
         )
         self.settings_button.setIcon(self.create_svg_icon(settings_svg))
 
+    def open_student_form_from_home(self):
+        dialog = StudentForm(self)
+        if dialog.exec():
+            self.student_directory.refresh()
+            self.home_page.refresh()
+
+    def open_payment_dashboard_from_home(self):
+        # TODO: Convert PaymentDashboard to a page in the page router and navigate there instead of opening a dialog.
+        dialog = PaymentDashboard(self)
+        dialog.exec()
+        self.home_page.refresh()
+
+    def open_attendance_from_home(self):
+        dialog = AttendanceScreen(self)
+        dialog.exec()
+        self.home_page.refresh()
+
+    def open_backup_from_home(self):
+        dialog = BackupScreen(self)
+        dialog.exec()
+        self.home_page.refresh()
+
+    def open_transaction_from_home(self):
+        dialog = TransactionDialog(self)
+        if dialog.exec():
+            self.finance_dashboard.refresh_dashboard()
+            self.home_page.refresh()
+
     def navigate(self, index):
         self.current_page_index = index
         self.pages.setCurrentIndex(index)
+        if index == 0 and not self.home_page.isVisible():
+            self.home_page.refresh()
 
         for button_index, button in self.nav_buttons.items():
             is_active = button_index == index

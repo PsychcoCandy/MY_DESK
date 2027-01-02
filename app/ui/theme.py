@@ -54,6 +54,7 @@ class ThemeTokens:
     accent_hover: str
     accent_pressed: str
     accent_soft: str
+    accent_soft_pressed: str
     accent_soft_text: str
     accent_text: str
 
@@ -145,6 +146,7 @@ LIGHT_THEME = ThemeTokens(
     accent_hover="#3730A3",
     accent_pressed="#312E81",
     accent_soft="#E9E7FB",
+    accent_soft_pressed="#D7D3F8",
     accent_soft_text="#4338CA",
     accent_text="#FFFFFF",
     good="#166534",
@@ -212,6 +214,7 @@ DARK_THEME = ThemeTokens(
     accent_hover="#939DFB",
     accent_pressed="#6E78F5",
     accent_soft="#2B2A55",
+    accent_soft_pressed="#222146",
     accent_soft_text="#A5B4FC",
     accent_text="#14123A",
     good="#86EFAC",

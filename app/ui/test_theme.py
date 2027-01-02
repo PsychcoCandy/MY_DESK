@@ -213,6 +213,11 @@ def test_stylesheet_and_palette_builders(qapp):
         assert tokens.accent_text in qss
         assert "QTabBar::tab:selected" in qss
         assert "QCheckBox::indicator:checked" in qss
+        assert "QPushButton#secondaryButton" in qss
+        assert f"background-color: {tokens.surface};" in qss
+        assert f"border: 1px solid {tokens.border};" in qss
+        assert tokens.accent_soft in qss
+        assert tokens.accent_soft_pressed in qss
         assert "QPushButton#textLinkButton" in qss
         assert tokens.input_focus in qss
         assert tokens.table_header_bg in table_qss

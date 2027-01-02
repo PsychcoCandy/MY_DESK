@@ -165,7 +165,7 @@ class SettingsPage(QWidget):
                 panel_layout.addWidget(startup_description)
 
                 self.startup_combo = QComboBox()
-                self.startup_combo.addItem("Dashboard", 0)
+                self.startup_combo.addItem("Home", 0)
                 self.startup_combo.addItem("Tuition Manager", 1)
                 self.startup_combo.addItem("Finance Manager", 2)
 

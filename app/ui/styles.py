@@ -290,7 +290,7 @@ def build_app_stylesheet(theme: ThemeTokens) -> str:
             background-color: {theme.accent_button_bg};
             color: {theme.accent_text};
             border: none;
-            border-radius: {theme.radius_control}px;
+            border-radius: {theme.radius_inner}px;
             padding: 10px 18px;
             font-weight: bold;
         }}
@@ -303,25 +303,46 @@ def build_app_stylesheet(theme: ThemeTokens) -> str:
             background-color: {theme.accent_pressed};
         }}
 
+        QPushButton#openButton:focus, QPushButton#primaryButton:focus {{
+            border: 2px solid {theme.accent_soft};
+            padding: 8px 16px;
+        }}
+
         QPushButton#openButton:disabled, QPushButton#primaryButton:disabled {{
             background-color: {theme.border_strong};
             color: {theme.text_muted};
         }}
 
         QPushButton#secondaryButton {{
-            background-color: {theme.button_secondary_bg};
-            color: {theme.button_secondary_text};
-            border: 1px solid {theme.border_strong};
-            border-radius: {theme.radius_control}px;
-            padding: 9px 16px;
+            background-color: {theme.surface};
+            color: {theme.text_primary};
+            border: 1px solid {theme.border};
+            border-radius: {theme.radius_inner}px;
+            padding: 9px 18px;
             font-weight: bold;
         }}
 
         QPushButton#secondaryButton:hover {{
-            background-color: {theme.button_secondary_hover};
+            background-color: {theme.accent_soft};
+            border-color: {theme.accent};
         }}
 
-        QPushButton#secondaryButton:focus,
+        QPushButton#secondaryButton:pressed {{
+            background-color: {theme.accent_soft_pressed};
+            border-color: {theme.accent};
+        }}
+
+        QPushButton#secondaryButton:focus {{
+            background-color: {theme.accent_soft};
+            border: 2px solid {theme.input_focus};
+            padding: 8px 17px;
+        }}
+
+        QPushButton#secondaryButton:disabled {{
+            color: {theme.text_muted};
+            border-color: {theme.border_strong};
+        }}
+
         QPushButton#navButton:focus,
         QPushButton#settingsNav:focus {{
             border: 1px solid {theme.input_focus};
