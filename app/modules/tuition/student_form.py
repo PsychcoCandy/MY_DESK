@@ -1,7 +1,7 @@
 
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel,
-    QLineEdit, QSpinBox, QDateEdit, QPushButton,
+    QLineEdit, QDateEdit, QPushButton,
     QMessageBox, QFormLayout
 )
 from PySide6.QtCore import QDate, Qt
@@ -10,6 +10,7 @@ from app.modules.tuition.student_service import (
     find_duplicate_students,
     register_student,
 )
+from app.ui.components import AmountLineEdit, parse_amount_text
 
 
 class StudentForm(QDialog):
@@ -92,10 +93,10 @@ class StudentForm(QDialog):
         self.phone_input = QLineEdit()
         self.phone_input.setPlaceholderText("Phone number (optional)")
 
-        self.fee_input = QSpinBox()
-        self.fee_input.setRange(0, 1000000)
-        self.fee_input.setSuffix(" ₹")
-        self.fee_input.setValue(500)
+        self.fee_input = AmountLineEdit(
+            placeholder="Amount in ₹",
+            parent=self,
+        )
 
         self.joining_date_input = QDateEdit()
         self.joining_date_input.setCalendarPopup(True)
@@ -138,7 +139,7 @@ class StudentForm(QDialog):
         form.addRow("School", self.school_input)
         form.addRow("Subjects *", self.subjects_input)
         form.addRow("Phone", self.phone_input)
-        form.addRow("Monthly fee", self.fee_input)
+        form.addRow("Monthly fee (₹)", self.fee_input)
         form.addRow("Joining date", self.joining_date_input)
 
         layout.addLayout(form)
@@ -193,13 +194,19 @@ class StudentForm(QDialog):
                 return
 
         try:
+            monthly_fee = parse_amount_text(
+                self.fee_input.text(),
+                field_name="Monthly fee",
+                allow_zero=True,
+            )
+
             student_id = register_student(
                 name=self.name_input.text(),
                 class_name=self.class_input.text().strip(),
                 school=self.school_input.text().strip(),
                 subjects=subjects,
                 phone=self.phone_input.text().strip(),
-                monthly_fee=self.fee_input.value(),
+                monthly_fee=monthly_fee,
                 joining_date=joining_date,
             )
 

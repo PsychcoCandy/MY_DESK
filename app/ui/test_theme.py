@@ -273,7 +273,7 @@ def test_main_window_renders_across_all_themes_and_resolutions(
             ):
                 idx = window.settings_page.appearance_combo.findData(mode)
                 window.settings_page.appearance_combo.setCurrentIndex(idx)
-                for page_index in (0, 1, 2, 3):
+                for page_index in range(window.pages.count()):
                     window.navigate(page_index)
                     qapp.processEvents()
                 assert window.theme_manager.current_theme == expected_theme

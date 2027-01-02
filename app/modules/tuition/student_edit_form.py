@@ -14,6 +14,7 @@ from app.modules.tuition.student_service import (
     get_student,
     update_student,
 )
+from app.ui.components import AmountLineEdit, parse_amount_text
 
 
 class StudentEditForm(QDialog):
@@ -83,7 +84,11 @@ class StudentEditForm(QDialog):
         self.school_input = QLineEdit(student["school"] or "")
         self.subjects_input = QLineEdit(student["subjects"] or "")
         self.phone_input = QLineEdit(student["phone"] or "")
-        self.fee_input = QLineEdit(str(student["monthly_fee"]))
+        self.fee_input = AmountLineEdit(
+            placeholder="Amount in ₹",
+            initial_text=str(student["monthly_fee"]),
+            parent=self,
+        )
 
         self.subjects_input.setPlaceholderText(
             "Separate subjects with commas"
@@ -114,12 +119,11 @@ class StudentEditForm(QDialog):
     def save_changes(self):
 
         try:
-            fee_text = self.fee_input.text().strip()
-
-            if not fee_text.isdigit():
-                raise ValueError(
-                    "Monthly fee must be a whole number."
-                )
+            monthly_fee = parse_amount_text(
+                self.fee_input.text(),
+                field_name="Monthly fee",
+                allow_zero=True,
+            )
 
             update_student(
                 self.student_id,
@@ -128,7 +132,7 @@ class StudentEditForm(QDialog):
                 self.school_input.text(),
                 self.subjects_input.text().split(","),
                 self.phone_input.text(),
-                int(fee_text),
+                monthly_fee,
             )
 
         except ValueError as error:

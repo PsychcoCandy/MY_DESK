@@ -64,7 +64,14 @@ class MyDesk(QMainWindow):
         self.sidebar_expanded_width = 208
         self.sidebar_collapsed_width = 56
         self.sidebar_animation = None
+        self.home_page_index = 0
+        self.tuition_page_index = 1
+        self.finance_page_index = 2
+        self.settings_page_index = 3
+        self.fees_page_index = 4
         self.current_page_index = 0
+        self.navigation_history: list[int] = []
+        self._has_navigated = False
 
         self.build_interface()
         self.apply_theme(self.theme_manager.current_theme)
@@ -121,9 +128,10 @@ class MyDesk(QMainWindow):
         self.nav_buttons = {}
 
         navigation = [
-            ("dashboard", "Home", 0),
-            ("tuition", "Tuition Manager", 1),
-            ("finance", "Finance Manager", 2),
+            ("dashboard", "Home", self.home_page_index),
+            ("tuition", "Tuition Manager", self.tuition_page_index),
+            ("fees", "Fees", self.fees_page_index),
+            ("finance", "Finance Manager", self.finance_page_index),
         ]
 
         svg_icons = {
@@ -149,6 +157,19 @@ class MyDesk(QMainWindow):
                     <path d="M2 9l10-5 10 5-10 5L2 9z"/>
                     <path d="M6 11v5c3 3 9 3 12 0v-5"/>
                     <path d="M22 9v6"/>
+                </svg>
+            """,
+
+            "fees": """
+                <svg xmlns="http://www.w3.org/2000/svg"
+                    width="24" height="24" viewBox="0 0 24 24"
+                    fill="none" stroke="{stroke}"
+                    stroke-width="1.8" stroke-linecap="round"
+                    stroke-linejoin="round">
+                    <path d="M5 3h14v18l-3.5-2.5L12 21l-3.5-2.5L5 21V3z"/>
+                    <path d="M8.5 8h7"/>
+                    <path d="M8.5 12h7"/>
+                    <path d="M8.5 15.5h4.5"/>
                 </svg>
             """,
 
@@ -308,8 +329,13 @@ class MyDesk(QMainWindow):
         self.pages.addWidget(self.settings_page)
 
         self.settings_button.clicked.connect(
-            lambda: self.navigate(3)
+            lambda: self.navigate(self.settings_page_index)
         )
+
+        # Page 4: Fees
+        self.payment_dashboard = PaymentDashboard()
+        self.payment_dashboard.back_requested.connect(self.go_back)
+        self.pages.addWidget(self.payment_dashboard)
 
         main_layout.addWidget(self.sidebar)
         main_layout.addWidget(self.pages, 1)
@@ -323,7 +349,7 @@ class MyDesk(QMainWindow):
         if startup_page not in (0, 1, 2):
             startup_page = 0
 
-        self.navigate(startup_page)
+        self.navigate(startup_page, record_history=False)
 
     def create_module_page(self, title, subtitle, message):
         page = QWidget()
@@ -720,8 +746,7 @@ class MyDesk(QMainWindow):
         dialog.exec()
 
     def open_payment_dashboard(self):
-        dialog = PaymentDashboard(self)
-        dialog.exec()
+        self.navigate(self.fees_page_index)
 
     def open_backup_screen(self):
         dialog = BackupScreen(self)
@@ -859,7 +884,7 @@ class MyDesk(QMainWindow):
             svg = self.nav_svg_data[icon_key].replace("{stroke}", icon_color)
             button.setIcon(self.create_svg_icon(svg))
 
-        is_settings_active = index == 3
+        is_settings_active = index == self.settings_page_index
         settings_icon_color = (
             theme.sidebar_icon_active
             if is_settings_active
@@ -877,10 +902,7 @@ class MyDesk(QMainWindow):
             self.home_page.refresh()
 
     def open_payment_dashboard_from_home(self):
-        # TODO: Convert PaymentDashboard to a page in the page router and navigate there instead of opening a dialog.
-        dialog = PaymentDashboard(self)
-        dialog.exec()
-        self.home_page.refresh()
+        self.navigate(self.fees_page_index)
 
     def open_attendance_from_home(self):
         dialog = AttendanceScreen(self)
@@ -898,11 +920,48 @@ class MyDesk(QMainWindow):
             self.finance_dashboard.refresh_dashboard()
             self.home_page.refresh()
 
-    def navigate(self, index):
+    def can_go_back(self) -> bool:
+        """Return whether navigating back will switch to a previous page."""
+        return bool(self.navigation_history) or (
+            self.current_page_index != self.home_page_index
+        )
+
+    def go_back(self) -> bool:
+        """Navigate back to the previous page in router history."""
+        if self.navigation_history:
+            previous_index = self.navigation_history.pop()
+            self.navigate(previous_index, record_history=False)
+            return True
+
+        if self.current_page_index != self.home_page_index:
+            self.navigate(self.home_page_index, record_history=False)
+            return True
+
+        return False
+
+    def navigate(self, index: int, record_history: bool = True) -> None:
+        if index < 0 or index >= self.pages.count():
+            return
+
+        if (
+            record_history
+            and self._has_navigated
+            and index != self.current_page_index
+        ):
+            self.navigation_history.append(self.current_page_index)
+            if len(self.navigation_history) > 50:
+                self.navigation_history.pop(0)
+
+        self._has_navigated = True
         self.current_page_index = index
         self.pages.setCurrentIndex(index)
-        if index == 0 and not self.home_page.isVisible():
+        if index == self.home_page_index and not self.home_page.isVisible():
             self.home_page.refresh()
+        elif (
+            index == self.fees_page_index
+            and not self.payment_dashboard.isVisible()
+        ):
+            self.payment_dashboard.refresh()
 
         for button_index, button in self.nav_buttons.items():
             is_active = button_index == index
@@ -910,7 +969,7 @@ class MyDesk(QMainWindow):
             button.style().unpolish(button)
             button.style().polish(button)
 
-        is_settings_active = index == 3
+        is_settings_active = index == self.settings_page_index
         self.settings_button.setProperty("active", is_settings_active)
         self.settings_button.style().unpolish(self.settings_button)
         self.settings_button.style().polish(self.settings_button)

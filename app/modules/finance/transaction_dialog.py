@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 
 from app.modules.finance import transaction_service
 from app.modules.finance import account_service
+from app.ui.components import AmountLineEdit, parse_amount_text
 from app.ui.styles import build_app_stylesheet
 from app.ui.theme import get_theme
 
@@ -52,8 +53,10 @@ class TransactionDialog(QDialog):
         self.date_edit.setDisplayFormat("dd MMM yyyy")
         self.date_edit.setDate(date.today())
 
-        self.amount_input = QLineEdit()
-        self.amount_input.setPlaceholderText("Enter amount")
+        self.amount_input = AmountLineEdit(
+            placeholder="Amount in ₹",
+            parent=self,
+        )
 
         self.account_combo = QComboBox()
         self.category_combo = QComboBox()
@@ -152,10 +155,11 @@ class TransactionDialog(QDialog):
 
     def save_transaction(self):
         try:
-            amount_text = self.amount_input.text().strip()
-
-            if not amount_text.isdigit():
-                raise ValueError("Please enter a valid whole-number amount.")
+            amount = parse_amount_text(
+                self.amount_input.text(),
+                field_name="Amount",
+                allow_zero=False,
+            )
 
             account_id = self.account_combo.currentData()
 
@@ -166,7 +170,7 @@ class TransactionDialog(QDialog):
 
             transaction_data = {
                 "transaction_type": transaction_type,
-                "amount": int(amount_text),
+                "amount": amount,
                 "category": self.category_combo.currentText(),
                 "account_id": account_id,
                 "transaction_date": self.date_edit.date().toString("yyyy-MM-dd"),

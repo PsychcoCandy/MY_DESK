@@ -435,10 +435,6 @@ def test_main_window_home_navigation_and_refresh(isolated_home_env, monkeypatch,
             lambda self: (opened_dialogs.append("student"), 1)[1],
         )
         monkeypatch.setattr(
-            "app.main.PaymentDashboard.exec",
-            lambda self: (opened_dialogs.append("fees"), 0)[1],
-        )
-        monkeypatch.setattr(
             "app.main.AttendanceScreen.exec",
             lambda self: (opened_dialogs.append("attendance"), 0)[1],
         )
@@ -446,10 +442,30 @@ def test_main_window_home_navigation_and_refresh(isolated_home_env, monkeypatch,
             "app.main.TransactionDialog.exec",
             lambda self: (opened_dialogs.append("transaction"), 1)[1],
         )
-        for btn in quick_buttons:
-            btn.click()
 
-        assert opened_dialogs == ["student", "fees", "attendance", "transaction"]
+        # + Add student (dialog -> refreshes Home)
+        quick_buttons[0].click()
+        assert opened_dialogs == ["student"]
+        assert len(refresh_calls) == 1
+
+        # + Record payment (navigates to Fees page -> Back returns & refreshes Home)
+        quick_buttons[1].click()
+        assert window.pages.currentIndex() == window.fees_page_index
+        assert window.nav_buttons[window.fees_page_index].property("active") is True
+        assert window.nav_buttons[0].property("active") is False
+
+        window.payment_dashboard.page_header.back_button.click()
+        qapp.processEvents()
+        assert window.pages.currentIndex() == 0
+        assert window.nav_buttons[0].property("active") is True
+        assert window.nav_buttons[window.fees_page_index].property("active") is False
+        assert len(refresh_calls) == 2
+
+        # + Mark attendance and + Add transaction (dialogs -> refresh Home)
+        quick_buttons[2].click()
+        quick_buttons[3].click()
+
+        assert opened_dialogs == ["student", "attendance", "transaction"]
         assert len(refresh_calls) == 4
 
         # Check Light and Dark at 1280x720 and 1920x1080

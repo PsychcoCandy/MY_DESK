@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt
 
 from app.modules.finance import account_service
+from app.ui.components import AmountLineEdit, parse_amount_text
 from app.ui.styles import build_app_stylesheet
 from app.ui.theme import get_theme
 
@@ -49,8 +50,10 @@ class AccountManagementDialog(QDialog):
         self.account_type_combo = QComboBox()
         self.account_type_combo.addItems(["Cash", "Bank"])
 
-        self.opening_balance_input = QLineEdit()
-        self.opening_balance_input.setPlaceholderText("e.g. 5000")
+        self.opening_balance_input = AmountLineEdit(
+            placeholder="Amount in ₹",
+            parent=self,
+        )
 
         form_layout.addRow("Account Name:", self.account_name_input)
         form_layout.addRow("Account Type:", self.account_type_combo)
@@ -112,20 +115,20 @@ class AccountManagementDialog(QDialog):
     def create_account(self):
         try:
             account_name = self.account_name_input.text().strip()
-            balance_text = self.opening_balance_input.text().strip()
 
             if not account_name:
                 raise ValueError("Please enter an account name.")
 
-            if not balance_text.isdigit():
-                raise ValueError(
-                    "Opening balance must be a valid whole number."
-                )
+            opening_balance = parse_amount_text(
+                self.opening_balance_input.text(),
+                field_name="Opening balance",
+                allow_zero=True,
+            )
 
             account_service.create_account(
                 account_name=account_name,
                 account_type=self.account_type_combo.currentText().lower(),
-                opening_balance=int(balance_text),
+                opening_balance=opening_balance,
             )
 
             QMessageBox.information(
@@ -264,21 +267,21 @@ class AccountManagementDialog(QDialog):
     def update_account(self):
         try:
             account_name = self.account_name_input.text().strip()
-            balance_text = self.opening_balance_input.text().strip()
 
             if not account_name:
                 raise ValueError("Please enter an account name.")
 
-            if not balance_text.isdigit():
-                raise ValueError(
-                    "Opening balance must be a valid whole number."
-                )
+            opening_balance = parse_amount_text(
+                self.opening_balance_input.text(),
+                field_name="Opening balance",
+                allow_zero=True,
+            )
 
             account_service.update_account(
                 account_id=self.editing_account_id,
                 account_name=account_name,
                 account_type=self.account_type_combo.currentText().lower(),
-                opening_balance=int(balance_text),
+                opening_balance=opening_balance,
             )
 
             QMessageBox.information(

@@ -5,7 +5,6 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QLabel,
     QPushButton,
-    QInputDialog,
     QMessageBox,
     QTableWidget,
     QTableWidgetItem,
@@ -21,9 +20,9 @@ from app.modules.tuition.student_service import (
 
 from app.modules.tuition.payment_service import (
     get_student_fee_summary,
-    record_payment,
     list_student_payment_history
 )
+from app.modules.tuition.record_payment_dialog import RecordPaymentDialog
 from app.modules.tuition.student_edit_form import StudentEditForm
 
 class StudentProfile(QDialog):
@@ -317,51 +316,24 @@ class StudentProfile(QDialog):
             )
 
     def open_payment_dialog(self):
-
-        amount, accepted = QInputDialog.getInt(
-            self,
-            "Record Payment",
-            "Enter amount received (₹):",
-            1,
-            1,
-            10000000,
-            1
-        )
-
-        if not accepted:
-            return
-
-        notes, accepted = QInputDialog.getText(
-            self,
-            "Payment Notes",
-            "Payment note (optional):"
-        )
-
-        if not accepted:
-            return
-
-        try:
-            record_payment(
-                self.student_id,
-                amount,
-                notes=notes.strip() or None
+        summary = get_student_fee_summary(self.student_id)
+        if summary is None:
+            QMessageBox.warning(
+                self,
+                "Student Not Found",
+                "This student could not be found.",
             )
+            return
 
+        dialog = RecordPaymentDialog(
+            [summary],
+            selected_student_id=self.student_id,
+            lock_student=True,
+            parent=self,
+        )
+        if dialog.exec():
             self.refresh_fee_summary()
             self.refresh_payment_history()
-
-            QMessageBox.information(
-                self,
-                "Payment Recorded",
-                f"₹{amount:,.2f} recorded successfully!"
-            )
-
-        except Exception as error:
-            QMessageBox.critical(
-                self,
-                "Payment Error",
-                f"Could not record payment:\n{error}"
-            )
 
 
     def update_status_button(self, is_active):
