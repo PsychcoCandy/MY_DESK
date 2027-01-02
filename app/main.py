@@ -128,7 +128,7 @@ class MyDesk(QMainWindow):
             "dashboard": """
                 <svg xmlns="http://www.w3.org/2000/svg"
                     width="24" height="24" viewBox="0 0 24 24"
-                    fill="none" stroke="#AAB7C9"
+                    fill="none" stroke="{stroke}"
                     stroke-width="1.8" stroke-linecap="round"
                     stroke-linejoin="round">
                     <rect x="3" y="3" width="8" height="8" rx="1.5"/>
@@ -141,7 +141,7 @@ class MyDesk(QMainWindow):
             "tuition": """
                 <svg xmlns="http://www.w3.org/2000/svg"
                     width="24" height="24" viewBox="0 0 24 24"
-                    fill="none" stroke="#AAB7C9"
+                    fill="none" stroke="{stroke}"
                     stroke-width="1.8" stroke-linecap="round"
                     stroke-linejoin="round">
                     <path d="M2 9l10-5 10 5-10 5L2 9z"/>
@@ -153,7 +153,7 @@ class MyDesk(QMainWindow):
             "finance": """
                 <svg xmlns="http://www.w3.org/2000/svg"
                     width="24" height="24" viewBox="0 0 24 24"
-                    fill="none" stroke="#AAB7C9"
+                    fill="none" stroke="{stroke}"
                     stroke-width="1.8" stroke-linecap="round"
                     stroke-linejoin="round">
                     <rect x="3" y="6" width="18" height="15" rx="2"/>
@@ -166,7 +166,7 @@ class MyDesk(QMainWindow):
             "settings": """
                 <svg xmlns="http://www.w3.org/2000/svg"
                     width="24" height="24" viewBox="0 0 24 24"
-                    fill="none" stroke="#AAB7C9"
+                    fill="none" stroke="{stroke}"
                     stroke-width="1.8" stroke-linecap="round"
                     stroke-linejoin="round">
 
@@ -206,8 +206,9 @@ class MyDesk(QMainWindow):
 
         self.nav_svg_data = svg_icons
 
+        default_stroke = get_theme().sidebar_icon
         self.nav_svg_icons = {
-            key: self.create_svg_icon(svg)
+            key: self.create_svg_icon(svg.replace("{stroke}", default_stroke))
             for key, svg in svg_icons.items()
         }
 
@@ -923,7 +924,7 @@ class MyDesk(QMainWindow):
             icon_color = (
                 theme.sidebar_icon_active if is_active else theme.sidebar_icon
             )
-            svg = self.nav_svg_data[icon_key].replace("#AAB7C9", icon_color)
+            svg = self.nav_svg_data[icon_key].replace("{stroke}", icon_color)
             button.setIcon(self.create_svg_icon(svg))
 
         is_settings_active = index == 3
@@ -933,7 +934,7 @@ class MyDesk(QMainWindow):
             else theme.sidebar_icon
         )
         settings_svg = self.nav_svg_data["settings"].replace(
-            "#AAB7C9", settings_icon_color
+            "{stroke}", settings_icon_color
         )
         self.settings_button.setIcon(self.create_svg_icon(settings_svg))
 

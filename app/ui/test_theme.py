@@ -74,8 +74,30 @@ def test_light_and_dark_theme_tokens_are_valid_and_complete():
     assert DARK_THEME.name == "dark"
     assert DARK_THEME.is_dark is True
 
-    # Warm Sand design characteristics
+    # Warm Sand design characteristics + Indigo-blue accent & status tokens
+    assert LIGHT_THEME.bg == "#F6F1E9"
     assert LIGHT_THEME.surface == "#FFFFFF"
+    assert LIGHT_THEME.accent == "#4338CA"
+    assert LIGHT_THEME.accent_button_bg == "#4338CA"
+    assert LIGHT_THEME.accent_text == "#FFFFFF"
+    assert LIGHT_THEME.accent_soft == "#E9E7FB"
+    assert LIGHT_THEME.sidebar_text_active == "#4338CA"
+    assert LIGHT_THEME.sidebar_active_bg == "#E9E7FB"
+    assert LIGHT_THEME.good == "#166534"
+    assert LIGHT_THEME.bad == "#B42318"
+    assert LIGHT_THEME.warn == "#A16207"
+
+    assert DARK_THEME.bg == "#161412"
+    assert DARK_THEME.accent == "#A5B4FC"
+    assert DARK_THEME.accent_button_bg == "#818CF8"
+    assert DARK_THEME.accent_text == "#14123A"
+    assert DARK_THEME.accent_soft == "#2B2A55"
+    assert DARK_THEME.sidebar_text_active == "#A5B4FC"
+    assert DARK_THEME.sidebar_active_bg == "#2B2A55"
+    assert DARK_THEME.good == "#86EFAC"
+    assert DARK_THEME.bad == "#FCA5A5"
+    assert DARK_THEME.warn == "#FCD34D"
+
     assert LIGHT_THEME.bg != DARK_THEME.bg
     assert LIGHT_THEME.font_serif == "Georgia"
     assert LIGHT_THEME.font_sans == "Segoe UI"
@@ -187,6 +209,12 @@ def test_stylesheet_and_palette_builders(qapp):
         assert tokens.bg in qss
         assert tokens.surface in qss
         assert tokens.accent in qss
+        assert tokens.accent_button_bg in qss
+        assert tokens.accent_text in qss
+        assert "QTabBar::tab:selected" in qss
+        assert "QCheckBox::indicator:checked" in qss
+        assert "QPushButton#textLinkButton" in qss
+        assert tokens.input_focus in qss
         assert tokens.table_header_bg in table_qss
         assert palette.color(palette.ColorRole.Window).name().lower() == tokens.bg.lower()
         assert palette.color(palette.ColorRole.Base).name().lower() == tokens.surface.lower()

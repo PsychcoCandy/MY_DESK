@@ -25,6 +25,23 @@ def _get_chevron_icon_path(color: str) -> str:
     return icon_path.as_posix()
 
 
+def _get_checkmark_icon_path(color: str) -> str:
+    """Return a cached SVG checkmark file path tinted with color for Qt QSS."""
+    icon_dir = Path(tempfile.gettempdir()) / "my_desk_theme_icons"
+    icon_dir.mkdir(parents=True, exist_ok=True)
+    safe_color = color.lstrip("#")
+    icon_path = icon_dir / f"checkmark_{safe_color}.svg"
+    if not icon_path.exists():
+        icon_path.write_text(
+            "<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' "
+            f"viewBox='0 0 24 24' fill='none' stroke='{color}' "
+            "stroke-width='3' stroke-linecap='round' stroke-linejoin='round'>"
+            "<polyline points='20 6 9 17 4 12'/></svg>",
+            encoding="utf-8",
+        )
+    return icon_path.as_posix()
+
+
 def build_app_palette(theme: ThemeTokens) -> QPalette:
     """Build a QPalette matching the active Warm Sand theme tokens."""
     palette = QPalette()
@@ -100,6 +117,7 @@ def build_table_stylesheet(theme: ThemeTokens) -> str:
 def build_app_stylesheet(theme: ThemeTokens) -> str:
     """Build the global Qt stylesheet from Warm Sand theme tokens."""
     chevron_path = _get_chevron_icon_path(theme.text_muted)
+    checkmark_path = _get_checkmark_icon_path(theme.accent_text)
     return f"""
         QMainWindow, QDialog, QMessageBox {{
             background-color: {theme.bg};
@@ -303,9 +321,15 @@ def build_app_stylesheet(theme: ThemeTokens) -> str:
             background-color: {theme.button_secondary_hover};
         }}
 
+        QPushButton#secondaryButton:focus,
+        QPushButton#navButton:focus,
+        QPushButton#settingsNav:focus {{
+            border: 1px solid {theme.input_focus};
+        }}
+
         QPushButton#successButton {{
             background-color: {theme.success_button_bg};
-            color: {theme.accent_text};
+            color: {theme.status_button_text};
             border: none;
             border-radius: {theme.radius_control}px;
             padding: 10px 18px;
@@ -318,7 +342,7 @@ def build_app_stylesheet(theme: ThemeTokens) -> str:
 
         QPushButton#dangerButton {{
             background-color: {theme.danger_button_bg};
-            color: {theme.accent_text};
+            color: {theme.status_button_text};
             border: none;
             border-radius: {theme.radius_control}px;
             padding: 9px 16px;
@@ -378,6 +402,58 @@ def build_app_stylesheet(theme: ThemeTokens) -> str:
             border: 1px solid {theme.border_strong};
             selection-background-color: {theme.selection_bg};
             selection-color: {theme.selection_text};
+        }}
+
+        QTabWidget::pane {{
+            background-color: {theme.surface};
+            border: 1px solid {theme.border};
+            border-radius: {theme.radius_control}px;
+        }}
+
+        QTabBar::tab {{
+            background-color: {theme.bg_subtle};
+            color: {theme.text_secondary};
+            border: 1px solid {theme.border};
+            border-bottom: none;
+            border-top-left-radius: {theme.radius_control}px;
+            border-top-right-radius: {theme.radius_control}px;
+            padding: 9px 18px;
+            margin-right: 4px;
+        }}
+
+        QTabBar::tab:hover:!selected {{
+            background-color: {theme.surface_hover};
+            color: {theme.text_primary};
+        }}
+
+        QTabBar::tab:selected {{
+            background-color: {theme.accent_button_bg};
+            color: {theme.accent_text};
+            border-color: {theme.accent_button_bg};
+            font-weight: bold;
+        }}
+
+        QCheckBox {{
+            color: {theme.text_primary};
+            spacing: 8px;
+        }}
+
+        QCheckBox::indicator {{
+            width: 18px;
+            height: 18px;
+            border: 1px solid {theme.border_strong};
+            border-radius: 4px;
+            background-color: {theme.input_bg};
+        }}
+
+        QCheckBox::indicator:hover, QCheckBox::indicator:focus {{
+            border: 1px solid {theme.input_focus};
+        }}
+
+        QCheckBox::indicator:checked {{
+            background-color: {theme.accent_button_bg};
+            border: 1px solid {theme.accent_button_bg};
+            image: url({checkmark_path});
         }}
 
         {build_table_stylesheet(theme)}
